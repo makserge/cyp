@@ -1,5 +1,4 @@
 import Component from "../component.js";
-import * as conf from "../conf.js";
 import * as html from "../html.js";
 
 
@@ -15,7 +14,6 @@ function saveToStorage(key: string, value: string | number) {
 
 class Settings extends Component {
 	protected theme = html.query(this, "[name=theme]", HTMLSelectElement);
-	protected ytLimit = html.query(this, "[name=yt-limit]", HTMLSelectElement);
 	protected colors = [...this.querySelectorAll("[name=color]")]
 		.filter((input): input is HTMLInputElement => input instanceof HTMLInputElement);
 
@@ -26,7 +24,6 @@ class Settings extends Component {
 		mo.observe(this.app, {attributes:true});
 
 		this.theme.addEventListener("change", _ => this.setTheme(this.theme.value));
-		this.ytLimit.addEventListener("change", _ => this.setYtLimit(Number(this.ytLimit.value)));
 		this.colors.forEach(input => {
 			input.addEventListener("click", _ => this.setColor(input.value));
 		});
@@ -36,9 +33,6 @@ class Settings extends Component {
 
 		const color = loadFromStorage("color");
 		(color ? this.app.setAttribute("color", color) : this.syncColor());
-
-		const ytLimit = loadFromStorage("ytLimit") || conf.ytLimit;
-		this.setYtLimit(Number(ytLimit));
 	}
 
 	protected onAppAttributeChange(mr: MutationRecord) {
@@ -65,11 +59,6 @@ class Settings extends Component {
 	protected setColor(color: string) {
 		saveToStorage("color", color);
 		this.app.setAttribute("color", color);
-	}
-
-	protected setYtLimit(ytLimit: number) {
-		saveToStorage("ytLimit", ytLimit);
-		conf.setYtLimit(ytLimit);
 	}
 
 	protected override onComponentChange(_c: string, isThis: boolean) {

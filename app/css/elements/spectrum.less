@@ -1,0 +1,18 @@
+cyp-spectrum {
+	&:not([hidden]) { display: block; }
+	position: relative;
+	height: 36px;
+	padding: 2px var(--icon-spacing);
+	cursor: pointer;
+	background-color: #101214; // an old hi-fi display: dark in both themes
+	color: #ddd;
+	--spectrum-off: rgba(255, 255, 255, 0.09);
+
+	&[data-large="1"] { height: 170px; }
+
+	canvas {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+}

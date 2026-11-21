@@ -1,7 +1,13 @@
 "use strict";
 (() => {
+  var __create = Object.create;
   var __defProp = Object.defineProperty;
+  var __defProps = Object.defineProperties;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
   var __getOwnPropSymbols = Object.getOwnPropertySymbols;
+  var __getProtoOf = Object.getPrototypeOf;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __propIsEnum = Object.prototype.propertyIsEnumerable;
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
@@ -16,6 +22,7 @@
       }
     return a;
   };
+  var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
   var __objRest = (source, exclude) => {
     var target = {};
     for (var prop in source)
@@ -28,6 +35,335 @@
       }
     return target;
   };
+  var __commonJS = (cb, mod) => function __require() {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+    // If the importer is in node compatibility mode or this is not an ESM
+    // file that has been converted to a CommonJS file using a Babel-
+    // compatible transform (i.e. "__esModule" has not been set), then set
+    // "default" to the CommonJS "module.exports" for node compatibility.
+    isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+    mod
+  ));
+
+  // eq-math.js
+  var require_eq_math = __commonJS({
+    "eq-math.js"(exports, module) {
+      "use strict";
+      var __defProp2 = Object.defineProperty;
+      var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+      var __getOwnPropNames2 = Object.getOwnPropertyNames;
+      var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+      var __export = (target, all) => {
+        for (var name in all)
+          __defProp2(target, name, { get: all[name], enumerable: true });
+      };
+      var __copyProps2 = (to, from, except, desc) => {
+        if (from && typeof from === "object" || typeof from === "function") {
+          for (let key of __getOwnPropNames2(from))
+            if (!__hasOwnProp2.call(to, key) && key !== except)
+              __defProp2(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc2(from, key)) || desc.enumerable });
+        }
+        return to;
+      };
+      var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+      var eq_math_exports = {};
+      __export(eq_math_exports, {
+        BALANCE_LIMIT: () => BALANCE_LIMIT,
+        BALANCE_MAX_DB: () => BALANCE_MAX_DB,
+        BANDS: () => BANDS2,
+        CLIP_RISK_DB: () => CLIP_RISK_DB,
+        DB_LIMIT: () => DB_LIMIT,
+        DEFAULT_SCALE: () => DEFAULT_SCALE,
+        NEUTRAL_PERCENT: () => NEUTRAL_PERCENT,
+        PLUGIN_MAX_DB: () => PLUGIN_MAX_DB,
+        PLUGIN_MIN_DB: () => PLUGIN_MIN_DB,
+        PRESETS: () => PRESETS,
+        bandValues: () => bandValues,
+        clamp: () => clamp,
+        clippingRisk: () => clippingRisk2,
+        dbToPercent: () => dbToPercent,
+        flatSettings: () => flatSettings,
+        percentToDb: () => percentToDb,
+        pluginRangeDb: () => pluginRangeDb,
+        presetName: () => presetName2,
+        scaleFromEnv: () => scaleFromEnv,
+        validateEq: () => validateEq
+      });
+      module.exports = __toCommonJS(eq_math_exports);
+      var BANDS2 = [
+        { control: "00. 31 Hz", label: "31" },
+        { control: "01. 63 Hz", label: "63" },
+        { control: "02. 125 Hz", label: "125" },
+        { control: "03. 250 Hz", label: "250" },
+        { control: "04. 500 Hz", label: "500" },
+        { control: "05. 1 kHz", label: "1k" },
+        { control: "06. 2 kHz", label: "2k" },
+        { control: "07. 4 kHz", label: "4k" },
+        { control: "08. 8 kHz", label: "8k" },
+        { control: "09. 16 kHz", label: "16k" }
+      ];
+      var DB_LIMIT = 12;
+      var BALANCE_LIMIT = 100;
+      var PLUGIN_MIN_DB = -48;
+      var PLUGIN_MAX_DB = 24;
+      var CLIP_RISK_DB = 12;
+      var BALANCE_MAX_DB = 48;
+      var DEFAULT_SCALE = { zeroPercent: -PLUGIN_MIN_DB / (PLUGIN_MAX_DB - PLUGIN_MIN_DB) * 100, percentPerDb: 100 / (PLUGIN_MAX_DB - PLUGIN_MIN_DB) };
+      var NEUTRAL_PERCENT = Math.round(DEFAULT_SCALE.zeroPercent);
+      function scaleFromEnv(env) {
+        const number = (name) => {
+          var _a;
+          const text2 = ((_a = env[name]) != null ? _a : "").trim();
+          if (!/^\d+(\.\d+)?$/.test(text2)) {
+            return null;
+          }
+          return Number(text2);
+        };
+        const zero = number("EQ_ZERO_PERCENT");
+        const perDb = number("EQ_PERCENT_PER_DB");
+        return {
+          zeroPercent: zero !== null && zero <= 100 ? zero : DEFAULT_SCALE.zeroPercent,
+          percentPerDb: perDb !== null && perDb > 0 && perDb <= 100 ? perDb : DEFAULT_SCALE.percentPerDb
+        };
+      }
+      function pluginRangeDb(scale = DEFAULT_SCALE) {
+        return [-scale.zeroPercent / scale.percentPerDb, (100 - scale.zeroPercent) / scale.percentPerDb];
+      }
+      var PRESETS = {
+        "Flat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "Bass boost": [6, 5, 4, 2, 0, 0, 0, 0, 0, 0],
+        "Treble boost": [0, 0, 0, 0, 0, 1, 2, 4, 5, 6],
+        "Vocal": [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1],
+        "Rock": [4, 3, 2, 0, -1, -1, 1, 3, 4, 4],
+        "Pop": [-1, 1, 3, 4, 3, 0, -1, -1, 1, 2],
+        "Jazz": [3, 2, 1, 2, -2, -2, 0, 1, 2, 3],
+        "Classical": [0, 0, 0, 0, 0, 0, -3, -3, -3, -4],
+        "Loudness": [5, 4, 1, 0, -2, 2, 1, 1, 4, 5]
+      };
+      function flatSettings() {
+        return { enabled: false, preamp: 0, balance: 0, bands: BANDS2.map(() => 0) };
+      }
+      function clamp(value, min, max) {
+        return Math.min(max, Math.max(min, value));
+      }
+      function dbToPercent(db, scale = DEFAULT_SCALE) {
+        return Math.round(clamp(scale.zeroPercent + db * scale.percentPerDb, 0, 100));
+      }
+      function percentToDb(percent, scale = DEFAULT_SCALE) {
+        return (percent - scale.zeroPercent) / scale.percentPerDb;
+      }
+      function clippingRisk2(s) {
+        return s.bands.some((b) => b + s.preamp > CLIP_RISK_DB);
+      }
+      function checkNumber(name, value, min, max) {
+        if (typeof value != "number" || !Number.isFinite(value)) {
+          throw new Error(`${name} must be a number`);
+        }
+        if (value < min || value > max) {
+          throw new Error(`${name} must be between ${min} and ${max}`);
+        }
+        return value;
+      }
+      function validateEq(input, base = flatSettings()) {
+        if (typeof input != "object" || input === null || Array.isArray(input)) {
+          throw new Error("the settings must be an object");
+        }
+        const known = ["enabled", "preamp", "balance", "bands"];
+        for (const key of Object.keys(input)) {
+          if (!known.includes(key)) {
+            throw new Error(`unknown setting: ${key.slice(0, 40)}`);
+          }
+        }
+        const data = input;
+        const result = __spreadProps(__spreadValues({}, base), { bands: [...base.bands] });
+        if (data["enabled"] !== void 0) {
+          if (typeof data["enabled"] != "boolean") {
+            throw new Error("enabled must be true or false");
+          }
+          result.enabled = data["enabled"];
+        }
+        if (data["preamp"] !== void 0) {
+          result.preamp = checkNumber("preamp", data["preamp"], -DB_LIMIT, DB_LIMIT);
+        }
+        if (data["balance"] !== void 0) {
+          result.balance = Math.round(checkNumber("balance", data["balance"], -BALANCE_LIMIT, BALANCE_LIMIT));
+        }
+        if (data["bands"] !== void 0) {
+          const bands = data["bands"];
+          if (!Array.isArray(bands) || bands.length != BANDS2.length) {
+            throw new Error(`bands must be a list of ${BANDS2.length} numbers`);
+          }
+          result.bands = bands.map((value, i) => checkNumber(`band ${i + 1}`, value, -DB_LIMIT, DB_LIMIT));
+        }
+        return result;
+      }
+      function bandValues(s, scale = DEFAULT_SCALE) {
+        const [min, max] = pluginRangeDb(scale);
+        const attenuation = BALANCE_MAX_DB * Math.abs(s.balance) / BALANCE_LIMIT;
+        return BANDS2.map((band, i) => {
+          var _a;
+          if (!s.enabled) {
+            const flat = dbToPercent(0, scale);
+            return { control: band.control, left: flat, right: flat };
+          }
+          const db = ((_a = s.bands[i]) != null ? _a : 0) + s.preamp;
+          const left = clamp(db - (s.balance > 0 ? attenuation : 0), min, max);
+          const right = clamp(db - (s.balance < 0 ? attenuation : 0), min, max);
+          return { control: band.control, left: dbToPercent(left, scale), right: dbToPercent(right, scale) };
+        });
+      }
+      function presetName2(bands) {
+        for (const [name, values] of Object.entries(PRESETS)) {
+          if (values.length == bands.length && values.every((v, i) => v === bands[i])) {
+            return name;
+          }
+        }
+        return "";
+      }
+    }
+  });
+
+  // spectrum-frame.js
+  var require_spectrum_frame = __commonJS({
+    "spectrum-frame.js"(exports, module) {
+      "use strict";
+      var __defProp2 = Object.defineProperty;
+      var __getOwnPropDesc2 = Object.getOwnPropertyDescriptor;
+      var __getOwnPropNames2 = Object.getOwnPropertyNames;
+      var __hasOwnProp2 = Object.prototype.hasOwnProperty;
+      var __export = (target, all) => {
+        for (var name in all)
+          __defProp2(target, name, { get: all[name], enumerable: true });
+      };
+      var __copyProps2 = (to, from, except, desc) => {
+        if (from && typeof from === "object" || typeof from === "function") {
+          for (let key of __getOwnPropNames2(from))
+            if (!__hasOwnProp2.call(to, key) && key !== except)
+              __defProp2(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc2(from, key)) || desc.enumerable });
+        }
+        return to;
+      };
+      var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
+      var spectrum_frame_exports = {};
+      __export(spectrum_frame_exports, {
+        BANDS: () => BANDS2,
+        FRAME_HEADER: () => FRAME_HEADER,
+        FRAME_MAGIC: () => FRAME_MAGIC,
+        FRAME_VERSION: () => FRAME_VERSION,
+        SPECTRUM_LIMITS: () => SPECTRUM_LIMITS2,
+        decodeFrame: () => decodeFrame2,
+        defaultSpectrumSettings: () => defaultSpectrumSettings,
+        enabledFromEnv: () => enabledFromEnv,
+        encodeFrame: () => encodeFrame,
+        isSpectrumState: () => isSpectrumState2,
+        spectrumGate: () => spectrumGate,
+        validateSpectrum: () => validateSpectrum
+      });
+      module.exports = __toCommonJS(spectrum_frame_exports);
+      var BANDS2 = 32;
+      var FRAME_MAGIC = 83;
+      var FRAME_VERSION = 1;
+      var FRAME_HEADER = 8;
+      function defaultSpectrumSettings() {
+        return { enabled: true, segments: 16, agc: true, agcReleaseMs: 4e3, peakHoldMs: 800, peakFallPerSec: 0.8, barFallPerSec: 4, offsetMs: 0 };
+      }
+      var SPECTRUM_LIMITS2 = {
+        enabled: [0, 1],
+        segments: [4, 48],
+        agc: [0, 1],
+        agcReleaseMs: [500, 3e4],
+        peakHoldMs: [0, 3e3],
+        peakFallPerSec: [0.1, 5],
+        barFallPerSec: [0.5, 20],
+        offsetMs: [-200, 500]
+      };
+      function validateSpectrum(input, base = defaultSpectrumSettings()) {
+        if (typeof input != "object" || input === null || Array.isArray(input)) {
+          throw new Error("the settings must be an object");
+        }
+        const data = input;
+        const result = __spreadValues({}, base);
+        for (const key of Object.keys(data)) {
+          if (!(key in SPECTRUM_LIMITS2)) {
+            throw new Error(`unknown setting: ${key.slice(0, 40)}`);
+          }
+          const value = data[key];
+          if (key == "agc" || key == "enabled") {
+            if (typeof value != "boolean") {
+              throw new Error(`${key} must be true or false`);
+            }
+            result[key] = value;
+            continue;
+          }
+          const [min, max] = SPECTRUM_LIMITS2[key];
+          if (typeof value != "number" || !Number.isFinite(value)) {
+            throw new Error(`${key} must be a number`);
+          }
+          if (value < min || value > max) {
+            throw new Error(`${key} must be between ${min} and ${max}`);
+          }
+          result[key] = key == "segments" || key.endsWith("Ms") ? Math.round(value) : value;
+        }
+        return result;
+      }
+      function enabledFromEnv(value, saved) {
+        if (value !== void 0 && ["0", "false", "off", "no"].includes(value.trim().toLowerCase())) {
+          return false;
+        }
+        return saved;
+      }
+      function spectrumGate(enabled, connectedClients, visibleClients) {
+        return { accept: enabled, read: enabled && visibleClients > 0, warmUp: enabled && connectedClients > 0 };
+      }
+      function encodeFrame(frame) {
+        const bands = frame.heights.length;
+        const out = new Uint8Array(FRAME_HEADER + bands * 2);
+        const view = new DataView(out.buffer);
+        out[0] = FRAME_MAGIC;
+        out[1] = FRAME_VERSION;
+        out[2] = bands;
+        out[3] = frame.segments;
+        view.setUint32(4, Math.floor(frame.time) >>> 0);
+        out.set(frame.heights, FRAME_HEADER);
+        out.set(frame.peaks, FRAME_HEADER + bands);
+        return out;
+      }
+      function decodeFrame2(buffer) {
+        var _a, _b;
+        if (buffer.byteLength < FRAME_HEADER) {
+          return null;
+        }
+        const bytes = new Uint8Array(buffer);
+        const view = new DataView(buffer);
+        if (bytes[0] != FRAME_MAGIC || bytes[1] != FRAME_VERSION) {
+          return null;
+        }
+        const bands = (_a = bytes[2]) != null ? _a : 0;
+        if (bands == 0 || buffer.byteLength != FRAME_HEADER + bands * 2) {
+          return null;
+        }
+        return {
+          time: view.getUint32(4),
+          segments: (_b = bytes[3]) != null ? _b : 0,
+          heights: bytes.slice(FRAME_HEADER, FRAME_HEADER + bands),
+          peaks: bytes.slice(FRAME_HEADER + bands)
+        };
+      }
+      function isSpectrumState2(data) {
+        return typeof data == "object" && data !== null && "type" in data && data.type == "state" && "available" in data && typeof data.available == "boolean" && "playing" in data && typeof data.playing == "boolean" && "settings" in data && typeof data.settings == "object";
+      }
+    }
+  });
 
   // node_modules/custom-range/range.js
   var Range = class extends HTMLElement {
@@ -314,8 +650,8 @@
     });
   }
   var MPD = class {
-    constructor(ws, initialCommand) {
-      this.ws = ws;
+    constructor(ws2, initialCommand) {
+      this.ws = ws2;
       this.queue = [];
       this.canTerminateIdle = false;
       // set by the app: called when the connection closes, and with the names of subsystems that changed
@@ -324,18 +660,18 @@
       this.onChange = () => {
       };
       this.current = initialCommand;
-      ws.addEventListener("message", (e) => this._onMessage(e));
-      ws.addEventListener("close", (e) => this._onClose(e));
+      ws2.addEventListener("message", (e) => this._onMessage(e));
+      ws2.addEventListener("close", (e) => this._onClose(e));
     }
     static async connect() {
-      const response = await fetch("ticket", { method: "POST" });
+      const response = await fetch("ticket", { method: "POST", headers: { "Content-Type": "application/json" } });
       const data = await response.json();
       if (!isTicket(data)) {
         throw new Error("no ticket from the server");
       }
-      const ws = new WebSocket(createURL(data.ticket).href);
+      const ws2 = new WebSocket(createURL(data.ticket).href);
       return new Promise((resolve, reject) => {
-        const mpd = new this(ws, { cmd: "", resolve: () => resolve(mpd), reject });
+        const mpd = new this(ws2, { cmd: "", resolve: () => resolve(mpd), reject });
       });
     }
     command(cmds) {
@@ -427,20 +763,20 @@
       if (!this.current) {
         return;
       }
-      const { current } = this;
+      const { current: current2 } = this;
       this.current = void 0;
       const lines = JSON.parse(e.data);
       if (!isReply(lines) || lines.length == 0) {
-        current.reject("malformed reply from the server");
+        current2.reject("malformed reply from the server");
       } else {
         const last = lines[lines.length - 1];
         if (typeof last == "string" && last.startsWith("OK")) {
-          current.resolve(lines.slice(0, -1));
+          current2.resolve(lines.slice(0, -1));
         } else {
-          if (!current.quiet) {
+          if (!current2.quiet) {
             console.warn(last);
           }
-          current.reject(String(last));
+          current2.reject(String(last));
         }
       }
       if (this.queue.length > 0) {
@@ -505,11 +841,11 @@
     return `"${escape(filterStr)}"`;
   }
   function createURL(ticket) {
-    const url = new URL(location.href);
-    url.protocol = url.protocol == "https:" ? "wss" : "ws";
-    url.hash = "";
-    url.searchParams.set("ticket", ticket);
-    return url;
+    const url2 = new URL(location.href);
+    url2.protocol = url2.protocol == "https:" ? "wss" : "ws";
+    url2.hash = "";
+    url2.searchParams.set("ticket", ticket);
+    return url2;
   }
 
   // app/js/icons.ts
@@ -600,6 +936,15 @@
 </svg>`;
   ICONS["minus_unused"] = `<svg viewBox="0 0 24 24">
   <path d="M19,13H5V11H19V13Z"/>
+</svg>`;
+  ICONS["eye"] = `<svg viewBox="0 0 24 24">
+  <path d="M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z"/>
+</svg>`;
+  ICONS["eye-off"] = `<svg viewBox="0 0 24 24">
+  <path d="M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z"/>
+</svg>`;
+  ICONS["equalizer"] = `<svg viewBox="0 0 24 24">
+  <path d="M10,20H14V4H10V20M4,20H8V12H4V20M16,9V20H20V9H16Z"/>
 </svg>`;
   var icons_default = ICONS;
 
@@ -765,17 +1110,9 @@
 
   // app/js/conf.ts
   var artSize = 96 * (window.devicePixelRatio || 1);
-  var ytPath = "_youtube";
-  var ytLimit = 3;
   var shuttingDown = false;
   function beginShutdown() {
     shuttingDown = true;
-  }
-  function setYtLimit(limit) {
-    ytLimit = limit;
-  }
-  function setYtPath(path) {
-    ytPath = path;
   }
 
   // app/js/elements/app.ts
@@ -790,16 +1127,13 @@
       });
     });
   }
-  function isYoutubeSettings(data) {
-    return typeof data == "object" && data !== null && "youtubeDir" in data && typeof data.youtubeDir == "string";
-  }
   var App = class extends HTMLElement {
-    static get observedAttributes() {
-      return ["component"];
-    }
     constructor() {
       super();
       initIcons();
+    }
+    static get observedAttributes() {
+      return ["component"];
     }
     // Available once the app has connected (components use it after the "load" event)
     get mpd() {
@@ -812,7 +1146,6 @@
       await waitForChildren(this);
       window.addEventListener("hashchange", (_) => this.onHashChange());
       this.onHashChange();
-      await loadSettings();
       await this.connect();
       this.dispatchEvent(new CustomEvent("load"));
       this.initMediaHandler();
@@ -911,13 +1244,6 @@
     const unique = new Set(names);
     const promises = [...unique].map((name) => customElements.whenDefined(name));
     return Promise.all(promises);
-  }
-  async function loadSettings() {
-    const response = await fetch("settings");
-    const settings = await response.json();
-    if (isYoutubeSettings(settings)) {
-      setYtPath(settings.youtubeDir);
-    }
   }
 
   // app/js/component.ts
@@ -1033,11 +1359,11 @@
     if (!songUrl) {
       return Promise.resolve(null);
     }
-    const promise = fetchCover(mpd, songUrl).then((url) => {
-      if (url) {
-        store(key, url);
+    const promise = fetchCover(mpd, songUrl).then((url2) => {
+      if (url2) {
+        store(key, url2);
       }
-      return url;
+      return url2;
     }).catch(() => null);
     cache.set(key, promise);
     return promise;
@@ -1131,15 +1457,15 @@
       }
     }
     async updateStatus() {
-      const { current, mpd } = this;
+      const { current: current2, mpd } = this;
       const data = await mpd.status();
       this.updateFlags(data);
       this.updateVolume(data);
-      current.elapsed = Number(data.elapsed || 0);
-      current.at = performance.now();
+      current2.elapsed = Number(data.elapsed || 0);
+      current2.at = performance.now();
     }
     async updateCurrent() {
-      const { current, mpd, DOM } = this;
+      const { current: current2, mpd, DOM } = this;
       const data = await mpd.currentSong();
       if (data.file) {
         DOM.title.textContent = data.Title || data.Name || fileName(data.file);
@@ -1162,14 +1488,14 @@
         DOM.progress.value = "0";
         DOM.progress.disabled = true;
       }
-      if (data.file != current.song.file) {
+      if (data.file != current2.song.file) {
         this.dispatchSongChange(data);
       }
       const artistNew = data.Artist || data.AlbumArtist || "";
-      const artistOld = current.song.Artist || current.song.AlbumArtist;
+      const artistOld = current2.song.Artist || current2.song.AlbumArtist;
       const albumNew = data.Album;
-      const albumOld = current.song.Album;
-      Object.assign(current.song, data);
+      const albumOld = current2.song.Album;
+      Object.assign(current2.song, data);
       if (artistNew != artistOld || albumNew != albumOld) {
         clear(DOM.art);
         const src = await get(mpd, artistNew, data.Album || "", data.file);
@@ -1181,12 +1507,12 @@
       }
     }
     updateElapsed() {
-      const { current, DOM } = this;
+      const { current: current2, DOM } = this;
       let elapsed = 0;
-      if (current.song.file) {
-        elapsed = current.elapsed;
+      if (current2.song.file) {
+        elapsed = current2.elapsed;
         if (this.dataset["state"] == "play") {
-          elapsed += (performance.now() - current.at) / 1e3;
+          elapsed += (performance.now() - current2.at) / 1e3;
         }
       }
       DOM.progress.value = String(elapsed);
@@ -1209,19 +1535,19 @@
       this.dataset["state"] = (_a = data.state) != null ? _a : "";
     }
     updateVolume(data) {
-      const { current, DOM } = this;
+      const { current: current2, DOM } = this;
       if (data.volume !== void 0) {
         const volume = Number(data.volume);
         DOM.mute.disabled = false;
         DOM.volume.disabled = false;
         DOM.volume.value = String(volume);
-        if (volume == 0 && current.volume > 0) {
-          this.toggleVolume = current.volume;
+        if (volume == 0 && current2.volume > 0) {
+          this.toggleVolume = current2.volume;
         }
-        if (volume > 0 && current.volume == 0) {
+        if (volume > 0 && current2.volume == 0) {
           this.toggleVolume = 0;
         }
-        current.volume = volume;
+        current2.volume = volume;
       } else {
         DOM.mute.disabled = true;
         DOM.volume.disabled = true;
@@ -1229,7 +1555,7 @@
       }
     }
     addEvents() {
-      const { current, mpd, DOM } = this;
+      const { current: current2, mpd, DOM } = this;
       DOM.play.addEventListener("click", (_) => mpd.command("play"));
       DOM.pause.addEventListener("click", (_) => mpd.command("pause 1"));
       DOM.prev.addEventListener("click", (_) => mpd.command("previous"));
@@ -1244,8 +1570,8 @@
       });
       DOM.progress.addEventListener("input", (_) => {
         const elapsed = DOM.progress.valueAsNumber;
-        current.elapsed = elapsed;
-        current.at = performance.now();
+        current2.elapsed = elapsed;
+        current2.at = performance.now();
         mpd.command(`seekcur ${elapsed}`);
       });
       DOM.volume.addEventListener("input", (_) => mpd.command(`setvol ${DOM.volume.valueAsNumber}`));
@@ -1585,7 +1911,6 @@
     constructor() {
       super(...arguments);
       this.theme = query(this, "[name=theme]", HTMLSelectElement);
-      this.ytLimit = query(this, "[name=yt-limit]", HTMLSelectElement);
       this.colors = [...this.querySelectorAll("[name=color]")].filter((input) => input instanceof HTMLInputElement);
     }
     onAppLoad() {
@@ -1594,7 +1919,6 @@
       });
       mo.observe(this.app, { attributes: true });
       this.theme.addEventListener("change", (_) => this.setTheme(this.theme.value));
-      this.ytLimit.addEventListener("change", (_) => this.setYtLimit(Number(this.ytLimit.value)));
       this.colors.forEach((input) => {
         input.addEventListener("click", (_) => this.setColor(input.value));
       });
@@ -1602,8 +1926,6 @@
       theme ? this.app.setAttribute("theme", theme) : this.syncTheme();
       const color = loadFromStorage("color");
       color ? this.app.setAttribute("color", color) : this.syncColor();
-      const ytLimit2 = loadFromStorage("ytLimit") || ytLimit;
-      this.setYtLimit(Number(ytLimit2));
     }
     onAppAttributeChange(mr) {
       if (mr.attributeName == "theme") {
@@ -1633,138 +1955,639 @@
       saveToStorage("color", color);
       this.app.setAttribute("color", color);
     }
-    setYtLimit(ytLimit2) {
-      saveToStorage("ytLimit", ytLimit2);
-      setYtLimit(ytLimit2);
-    }
     onComponentChange(_c, isThis) {
       this.hidden = !isThis;
     }
   };
   customElements.define("cyp-settings", Settings);
 
-  // app/js/elements/search.ts
-  var Search = class extends HTMLElement {
+  // app/js/elements/equaliser.ts
+  var import_eq_math = __toESM(require_eq_math());
+  var import_spectrum_frame2 = __toESM(require_spectrum_frame());
+
+  // app/js/spectrum-client.ts
+  var import_spectrum_frame = __toESM(require_spectrum_frame());
+  var RECONNECT_MS = 5e3;
+  var DISABLED_POLL_MS = 4e3;
+  var ws = null;
+  var started = false;
+  var wantsFrames = false;
+  var current = null;
+  var timer = null;
+  var connecting = false;
+  var stateListeners = [];
+  var frameListeners = [];
+  function url(ticket) {
+    const u = new URL("spectrum", location.href);
+    u.protocol = u.protocol == "https:" ? "wss" : "ws";
+    u.hash = "";
+    u.search = "";
+    u.searchParams.set("ticket", ticket);
+    return u.href;
+  }
+  function sendVisible() {
+    if (ws && ws.readyState == WebSocket.OPEN) {
+      ws.send(JSON.stringify({ visible: wantsFrames }));
+    }
+  }
+  function later(ms) {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+    }
+    timer = window.setTimeout(() => {
+      timer = null;
+      void connect();
+    }, ms);
+  }
+  function publish(state) {
+    current = state;
+    stateListeners.forEach((l) => l(state));
+  }
+  async function switchedOff() {
+    try {
+      const response = await fetch("spectrum/settings", { cache: "no-store" });
+      const data = await response.json();
+      if (typeof data != "object" || data === null || !("ok" in data) || data.ok !== true || !("view" in data)) {
+        return false;
+      }
+      const view = data.view;
+      if (!view.settings || view.settings.enabled !== false) {
+        return false;
+      }
+      const wasOff = current !== null && current.settings.enabled === false;
+      if (!wasOff) {
+        publish({ type: "state", available: false, playing: false, message: "", settings: view.settings });
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+  async function connect() {
+    if (connecting || ws && ws.readyState <= WebSocket.OPEN) {
+      return;
+    }
+    connecting = true;
+    try {
+      if (await switchedOff()) {
+        later(DISABLED_POLL_MS);
+        return;
+      }
+      const response = await fetch("ticket", { method: "POST", headers: { "Content-Type": "application/json" } });
+      const data = await response.json();
+      if (typeof data != "object" || data === null || !("ticket" in data) || typeof data.ticket != "string") {
+        throw new Error("no ticket");
+      }
+      const socket = new WebSocket(url(data.ticket));
+      socket.binaryType = "arraybuffer";
+      ws = socket;
+      socket.addEventListener("open", () => {
+        sendVisible();
+      });
+      socket.addEventListener("message", (e) => {
+        if (typeof e.data == "string") {
+          const message = JSON.parse(e.data);
+          if ((0, import_spectrum_frame.isSpectrumState)(message)) {
+            publish(message);
+          }
+        } else if (e.data instanceof ArrayBuffer) {
+          const frame = (0, import_spectrum_frame.decodeFrame)(e.data);
+          if (frame) {
+            frameListeners.forEach((l) => l(frame));
+          }
+        }
+      });
+      socket.addEventListener("close", () => {
+        if (ws === socket) {
+          ws = null;
+          later(RECONNECT_MS);
+        }
+      });
+    } catch (e) {
+      later(RECONNECT_MS);
+    } finally {
+      connecting = false;
+    }
+  }
+  function pokeSpectrum() {
+    if (started) {
+      later(0);
+    }
+  }
+  function startSpectrum() {
+    if (started) {
+      return;
+    }
+    started = true;
+    connect();
+  }
+  function onSpectrumState(listener) {
+    stateListeners.push(listener);
+    if (current) {
+      listener(current);
+    }
+  }
+  function onSpectrumFrame(listener) {
+    frameListeners.push(listener);
+  }
+  function wantSpectrumFrames(wanted) {
+    if (wanted == wantsFrames) {
+      return;
+    }
+    wantsFrames = wanted;
+    sendVisible();
+  }
+
+  // app/js/elements/equaliser.ts
+  var SEND_DELAY_MS = 150;
+  var CUSTOM = "custom";
+  var FIFO_HINT = `audio_output {
+    type   "fifo"
+    name   "spectrum"
+    path   "/run/mpd/spectrum.fifo"
+    format "44100:16:2"
+}`;
+  async function postJson(url2, body) {
+    const res = await fetch(url2, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return await res.json();
+  }
+  function slider2(input, output, format, onInput) {
+    const show = () => {
+      if (output) {
+        output.textContent = format(Number(input.value));
+      }
+    };
+    input.addEventListener("input", () => {
+      show();
+      onInput(Number(input.value));
+    });
+    return { input, set(value) {
+      input.value = String(value);
+      show();
+    } };
+  }
+  var signed = (v, unit) => `${v > 0 ? "+" : ""}${v}${unit}`;
+  var Equaliser = class extends Component {
     constructor() {
-      super();
-      this.onSubmit = () => {
+      super(...arguments);
+      this.enabled = query(this, ".eq-enabled", HTMLInputElement);
+      this.preset = query(this, ".eq-preset", HTMLSelectElement);
+      this.reset = query(this, ".eq-reset", HTMLButtonElement);
+      this.message = query(this, ".eq-message", HTMLElement);
+      this.bandsBox = query(this, ".eq-bands", HTMLElement);
+      this.view = null;
+      this.bandSliders = [];
+      this.sendTimer = null;
+      this.pending = {};
+      this.requestId = 0;
+      // number of the newest request: older answers are ignored
+      this.pointerDown = false;
+      // a slider is held: the server's answer must not move it
+      this.waiting = null;
+      // the newest answer that came while a slider was held
+      this.spectrumControls = {};
+      this.spectrumSliders = {};
+      this.spectrumTimer = null;
+      this.spectrumPending = {};
+    }
+    connectedCallback() {
+      super.connectedCallback();
+      this.buildEq();
+      this.buildSpectrum();
+      this.addEventListener("pointerdown", (e) => {
+        if (e.target instanceof HTMLInputElement && e.target.type == "range") {
+          this.pointerDown = true;
+        }
+      });
+      const release = () => {
+        if (!this.pointerDown) {
+          return;
+        }
+        this.pointerDown = false;
+        if (this.waiting && this.sliderIdle()) {
+          const w = this.waiting;
+          this.waiting = null;
+          this.show(w);
+        }
       };
-      const form = node("form", {}, "", this);
-      node("input", { type: "text" }, "", form);
-      button({ icon: "magnify" }, "", form);
-      form.addEventListener("submit", (e) => {
-        e.preventDefault();
-        this.onSubmit();
+      window.addEventListener("pointerup", release);
+      window.addEventListener("pointercancel", release);
+    }
+    onAppLoad() {
+      this.loadEq();
+      startSpectrum();
+      onSpectrumState((state) => {
+        this.showSpectrumSettings(state.settings);
+        this.showSpectrumHint(state.available, state.message, state.settings.enabled !== false);
       });
     }
-    get value() {
-      return this.input.value.trim();
-    }
-    set value(value) {
-      this.input.value = value;
-    }
-    get input() {
-      return query(this, "input", HTMLInputElement);
-    }
-    focus() {
-      this.input.focus();
-    }
-    pending(pending) {
-      this.classList.toggle("pending", pending);
-    }
-  };
-  customElements.define("cyp-search", Search);
-
-  // app/js/elements/yt-result.ts
-  var YtResult = class extends Item {
-    constructor(title) {
-      super();
-      this.append(icon("magnify"));
-      this.buildTitle(title);
-    }
-  };
-  customElements.define("cyp-yt-result", YtResult);
-
-  // app/js/elements/yt.ts
-  function isResultList(data) {
-    return Array.isArray(data) && data.every((item) => {
-      return typeof item == "object" && item !== null && "title" in item && typeof item.title == "string" && "id" in item && typeof item.id == "string";
-    });
-  }
-  var YT = class extends Component {
-    constructor() {
-      super();
-      this.search = new Search();
-      this.search.onSubmit = () => {
-        const query2 = this.search.value;
-        if (query2) {
-          this.doSearch(query2);
-        }
-      };
-      this.clear();
-    }
-    clear() {
-      clear(this);
-      this.append(this.search);
-    }
-    async doSearch(query2) {
-      this.clear();
-      this.search.pending(true);
-      const url = `youtube?q=${encodeURIComponent(query2)}&limit=${encodeURIComponent(ytLimit)}`;
-      const response = await fetch(url);
-      if (response.status == 200) {
-        const results = await response.json();
-        if (isResultList(results)) {
-          results.forEach((result) => {
-            const node2 = new YtResult(result.title);
-            this.append(node2);
-            node2.addButton("download", () => this.download(result.id));
-          });
-        }
-      } else {
-        alert(await response.text());
-      }
-      this.search.pending(false);
-    }
-    async download(id) {
-      this.clear();
-      const pre = node("pre", {}, "", this);
-      this.search.pending(true);
-      const body = new URLSearchParams();
-      body.set("id", id);
-      const response = await fetch("youtube", { method: "POST", body });
-      let output = "";
-      if (response.body) {
-        const reader = response.body.getReader();
-        for (; ; ) {
-          const chunk = await reader.read();
-          if (chunk.done) {
-            break;
-          }
-          const text2 = decoder.decode(chunk.value, { stream: true });
-          output += text2;
-          pre.textContent += text2;
-          pre.scrollTop = pre.scrollHeight;
-        }
-        reader.releaseLock();
-      }
-      this.search.pending(false);
-      if (response.status == 200 && output.includes("[cyp] done")) {
-        this.mpd.command(`update ${escape(ytPath)}`);
-      } else {
-        pre.textContent += "\nDownload did not finish. Nothing was added to the library.\n";
-      }
-    }
     onComponentChange(_c, isThis) {
-      const wasHidden = this.hidden;
       this.hidden = !isThis;
-      if (!wasHidden && isThis) {
-        this.clear();
+    }
+    // --- equaliser ---
+    buildEq() {
+      import_eq_math.BANDS.forEach((band) => {
+        const box = node("div", { className: "eq-band" }, "", this.bandsBox);
+        const value = node("output", {}, "0", box);
+        const holder = node("div", { className: "eq-slider" }, "", box);
+        const input = node("input", { type: "range", min: "-12", max: "12", step: "1", value: "0" }, "", holder);
+        input.setAttribute("aria-label", `${band.label} Hz`);
+        node("span", {}, band.label, box);
+        this.bandSliders.push(slider2(input, value, (v) => signed(v, ""), () => {
+          this.queue({ bands: this.bandSliders.map((s) => Number(s.input.value)) });
+          this.syncPreset();
+          this.syncClip();
+        }));
+      });
+      const preampInput = query(this, ".eq-preamp", HTMLInputElement);
+      this.preamp = slider2(preampInput, query(this, ".eq-preamp-value", HTMLElement), (v) => signed(v, " dB"), (v) => {
+        this.queue({ preamp: v });
+        this.syncClip();
+      });
+      const balanceInput = query(this, ".eq-balance", HTMLInputElement);
+      this.balance = slider2(balanceInput, query(this, ".eq-balance-value", HTMLElement), (v) => v == 0 ? "centre" : v < 0 ? `L ${-v}` : `R ${v}`, (v) => this.queue({ balance: v }));
+      this.enabled.addEventListener("change", () => {
+        this.queue({ enabled: this.enabled.checked }, true);
+        this.syncClip();
+      });
+      this.preset.addEventListener("change", () => this.applyPreset());
+      this.reset.addEventListener("click", async () => {
+        this.cancelQueued();
+        const id = ++this.requestId;
+        const result = await postJson("/eq/reset", {});
+        if (id == this.requestId) {
+          this.show(result);
+        }
+      });
+    }
+    async loadEq() {
+      try {
+        const res = await fetch("/eq", { cache: "no-store" });
+        this.show(await res.json());
+      } catch (e) {
+        this.message.textContent = `Could not load the equaliser: ${e}`;
       }
     }
+    cancelQueued() {
+      if (this.sendTimer !== null) {
+        clearTimeout(this.sendTimer);
+        this.sendTimer = null;
+      }
+      this.pending = {};
+    }
+    // Sliders send while they move: changes are collected and sent together a moment later
+    queue(change, now = false) {
+      Object.assign(this.pending, change);
+      if (this.sendTimer !== null) {
+        clearTimeout(this.sendTimer);
+      }
+      this.sendTimer = window.setTimeout(() => this.flush(), now ? 0 : SEND_DELAY_MS);
+    }
+    async flush() {
+      const body = this.pending;
+      this.cancelQueued();
+      const id = ++this.requestId;
+      try {
+        const result = await postJson("/eq", body);
+        if (id != this.requestId) {
+          return;
+        }
+        if (!this.sliderIdle()) {
+          this.waiting = result;
+          this.showMessage(result);
+          return;
+        }
+        this.show(result);
+      } catch (e) {
+        this.message.textContent = `Not saved: ${e}`;
+      }
+    }
+    applyPreset() {
+      var _a;
+      const name = this.preset.value;
+      const values = (_a = this.view) == null ? void 0 : _a.presets[name];
+      if (!values) {
+        return;
+      }
+      values.forEach((v, i) => {
+        var _a2;
+        return (_a2 = this.bandSliders[i]) == null ? void 0 : _a2.set(v);
+      });
+      this.enabled.checked = true;
+      this.queue({ bands: [...values], enabled: true }, true);
+    }
+    // "clipping risk" hint: a band plus the preamp above +12 dB (only when the equaliser is on)
+    syncClip() {
+      const box = query(this, ".eq-clip", HTMLElement);
+      box.hidden = !(this.enabled.checked && (0, import_eq_math.clippingRisk)({ preamp: Number(this.preamp.input.value), bands: this.bandSliders.map((s) => Number(s.input.value)) }));
+    }
+    syncPreset() {
+      this.preset.value = (0, import_eq_math.presetName)(this.bandSliders.map((s) => Number(s.input.value))) || CUSTOM;
+    }
+    // no slider is held and no change is waiting to be sent
+    sliderIdle() {
+      return !this.pointerDown && this.sendTimer === null;
+    }
+    showMessage(result) {
+      if (!result.ok) {
+        this.message.textContent = `Not saved: ${result.error}`;
+        return;
+      }
+      const text2 = result.view.message;
+      this.message.textContent = text2;
+      this.message.className = text2 ? "eq-message eq-problem" : "eq-message";
+    }
+    show(result) {
+      if (!result.ok) {
+        this.message.textContent = `Not saved: ${result.error}`;
+        return;
+      }
+      this.waiting = null;
+      const view = result.view;
+      this.view = view;
+      if (this.preset.options.length == 0) {
+        node("option", { value: CUSTOM }, "Custom", this.preset);
+        for (const name of Object.keys(view.presets)) {
+          node("option", { value: name }, name, this.preset);
+        }
+      }
+      this.enabled.checked = view.settings.enabled;
+      view.settings.bands.forEach((v, i) => {
+        var _a;
+        return (_a = this.bandSliders[i]) == null ? void 0 : _a.set(v);
+      });
+      this.preamp.set(view.settings.preamp);
+      this.balance.set(view.settings.balance);
+      this.syncPreset();
+      this.syncClip();
+      this.dataset["enabled"] = view.settings.enabled ? "1" : "";
+      if (!view.available) {
+        this.message.textContent = view.message;
+        this.message.className = "eq-message eq-problem";
+      } else if (view.message) {
+        this.message.textContent = view.message;
+        this.message.className = "eq-message eq-problem";
+      } else {
+        this.message.textContent = "";
+        this.message.className = "eq-message";
+      }
+    }
+    // --- spectrum analyser settings ---
+    buildSpectrum() {
+      const num = (name, format, scale = 1) => {
+        const input = query(this, `[name=sp-${name}]`, HTMLInputElement);
+        const key = name;
+        this.spectrumControls[name] = input;
+        this.spectrumSliders[name] = slider2(
+          input,
+          query(this, `.sp-${name}-value`, HTMLElement),
+          format,
+          (v) => this.queueSpectrum({ [key]: v * scale })
+        );
+      };
+      num("peakHoldMs", (v) => `${v} ms`);
+      num("peakFallPerSec", (v) => `${v.toFixed(1)}/s`);
+      num("barFallPerSec", (v) => `${v.toFixed(1)}/s`);
+      num("agcReleaseMs", (v) => `${(v / 1e3).toFixed(1)} s`);
+      num("offsetMs", (v) => `${v} ms`);
+      const segments = query(this, "[name=sp-segments]", HTMLSelectElement);
+      segments.addEventListener("change", () => this.queueSpectrum({ segments: Number(segments.value) }));
+      this.spectrumControls["segments"] = segments;
+      const enabled = query(this, "[name=sp-enabled]", HTMLInputElement);
+      enabled.addEventListener("change", () => {
+        this.greySpectrum(enabled.checked);
+        this.queueSpectrum({ enabled: enabled.checked });
+      });
+      this.spectrumEnabled = enabled;
+      const agc = query(this, "[name=sp-agc]", HTMLInputElement);
+      agc.addEventListener("change", () => this.queueSpectrum({ agc: agc.checked }));
+      this.spectrumControls["agc"] = agc;
+      for (const [name, input] of Object.entries(this.spectrumControls)) {
+        const limits = import_spectrum_frame2.SPECTRUM_LIMITS[name];
+        if (input instanceof HTMLInputElement && input.type == "range" && limits) {
+          input.min = String(limits[0]);
+          input.max = String(limits[1]);
+        }
+      }
+      query(this, ".spectrum-hint pre", HTMLElement).textContent = FIFO_HINT;
+    }
+    queueSpectrum(change) {
+      Object.assign(this.spectrumPending, change);
+      if (this.spectrumTimer !== null) {
+        clearTimeout(this.spectrumTimer);
+      }
+      this.spectrumTimer = window.setTimeout(async () => {
+        const body = this.spectrumPending;
+        this.spectrumPending = {};
+        this.spectrumTimer = null;
+        try {
+          const result = await postJson("/spectrum/settings", body);
+          if (!result.ok) {
+            alert(`Not saved: ${result.error}`);
+          }
+          if ("enabled" in body) {
+            pokeSpectrum();
+          }
+        } catch (e) {
+          alert(`Not saved: ${e}`);
+        }
+      }, SEND_DELAY_MS);
+    }
+    // The server pushes its settings over the WebSocket, so all pages agree
+    showSpectrumSettings(s) {
+      if (this.spectrumTimer !== null) {
+        return;
+      }
+      for (const [name, slider3] of Object.entries(this.spectrumSliders)) {
+        slider3.set(Number(s[name]));
+      }
+      const segments = this.spectrumControls["segments"];
+      if (segments instanceof HTMLSelectElement) {
+        segments.value = String(s.segments);
+      }
+      const agc = this.spectrumControls["agc"];
+      if (agc instanceof HTMLInputElement) {
+        agc.checked = s.agc;
+      }
+      this.spectrumEnabled.checked = s.enabled !== false;
+      this.greySpectrum(s.enabled !== false);
+    }
+    // the other spectrum controls make no sense while the analyser is off
+    greySpectrum(enabled) {
+      for (const input of Object.values(this.spectrumControls)) {
+        input.disabled = !enabled;
+      }
+      query(this, ".sp-options", HTMLElement).classList.toggle("sp-off", !enabled);
+    }
+    showSpectrumHint(available, message, enabled) {
+      const hint = query(this, ".spectrum-hint", HTMLElement);
+      hint.hidden = available || !enabled;
+      query(this, ".spectrum-hint .spectrum-message", HTMLElement).textContent = message;
+    }
   };
-  customElements.define("cyp-yt", YT);
-  var decoder = new TextDecoder("utf-8");
+  customElements.define("cyp-eq", Equaliser);
+
+  // app/js/spectrum-layout.ts
+  var MIN_SEGMENT = 2;
+  function layoutSegments(area, segments, gap) {
+    const count = Math.max(1, Math.floor(segments));
+    const room = Math.max(0, area);
+    if (count * MIN_SEGMENT + (count - 1) * gap <= room) {
+      return { rows: count, gap, segHeight: (room - (count - 1) * gap) / count };
+    }
+    if (count * MIN_SEGMENT <= room) {
+      return { rows: count, gap: 0, segHeight: room / count };
+    }
+    const rows = Math.max(1, Math.floor(room / MIN_SEGMENT));
+    return { rows, gap: 0, segHeight: room / rows };
+  }
+  function mapLevel(level, segments, rows) {
+    if (level <= 0) {
+      return 0;
+    }
+    if (rows >= segments) {
+      return Math.min(level, rows);
+    }
+    return Math.min(rows, Math.max(1, Math.round(level * rows / segments)));
+  }
+
+  // app/js/elements/spectrum.ts
+  var STORAGE_KEY = "cyp-spectrum-large";
+  var LABELS = [[50, "50"], [100, "100"], [200, "200"], [500, "500"], [1e3, "1k"], [2e3, "2k"], [5e3, "5k"], [1e4, "10k"]];
+  function readLarge() {
+    try {
+      return localStorage.getItem(STORAGE_KEY) == "1";
+    } catch (e) {
+      return false;
+    }
+  }
+  var Spectrum = class extends Component {
+    constructor() {
+      super(...arguments);
+      this.canvas = node("canvas", {}, "", this);
+      this.frame = null;
+      this.available = false;
+      this.painting = false;
+    }
+    connectedCallback() {
+      super.connectedCallback();
+      this.hidden = true;
+      this.dataset["large"] = readLarge() ? "1" : "";
+      this.addEventListener("click", () => this.toggleLarge());
+      new ResizeObserver(() => this.paintSoon()).observe(this);
+      document.addEventListener("visibilitychange", () => this.updateWanted());
+    }
+    onAppLoad() {
+      onSpectrumState((state) => this.onState(state));
+      onSpectrumFrame((frame) => {
+        this.frame = frame;
+        this.paintSoon();
+      });
+      startSpectrum();
+    }
+    onState(state) {
+      this.available = state.available;
+      this.hidden = !state.available;
+      if (state.settings.enabled === false) {
+        this.frame = null;
+        this.canvas.remove();
+      } else if (!this.canvas.isConnected) {
+        this.appendChild(this.canvas);
+      }
+      this.updateWanted();
+      this.paintSoon();
+    }
+    updateWanted() {
+      wantSpectrumFrames(this.available && document.visibilityState == "visible");
+    }
+    toggleLarge() {
+      const large = this.dataset["large"] != "1";
+      this.dataset["large"] = large ? "1" : "";
+      try {
+        localStorage.setItem(STORAGE_KEY, large ? "1" : "0");
+      } catch (e) {
+      }
+      this.paintSoon();
+    }
+    paintSoon() {
+      if (this.painting || this.hidden) {
+        return;
+      }
+      this.painting = true;
+      requestAnimationFrame(() => {
+        this.painting = false;
+        this.paint();
+      });
+    }
+    paint() {
+      var _a, _b;
+      const { canvas } = this;
+      const dpr = window.devicePixelRatio || 1;
+      const width = Math.round(canvas.clientWidth * dpr);
+      const height = Math.round(canvas.clientHeight * dpr);
+      if (width == 0 || height == 0) {
+        return;
+      }
+      if (canvas.width != width || canvas.height != height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return;
+      }
+      ctx.clearRect(0, 0, width, height);
+      const large = this.dataset["large"] == "1";
+      const labelHeight = large ? Math.round(14 * dpr) : 0;
+      const top = Math.round(2 * dpr);
+      const area = height - labelHeight - top;
+      const frame = this.frame;
+      const bands = frame ? frame.heights.length : 32;
+      const segments = frame ? frame.segments : 16;
+      const gap = Math.max(1, Math.round(dpr));
+      const barWidth = Math.max(1, (width - gap * (bands - 1)) / bands);
+      const layout = layoutSegments(area, segments, gap);
+      const { rows, segHeight } = layout;
+      const style = getComputedStyle(this);
+      const dim = style.getPropertyValue("--spectrum-off").trim() || "rgba(128,128,128,0.2)";
+      for (let b = 0; b < bands; b++) {
+        const x = b * (barWidth + gap);
+        const lit = mapLevel(frame ? (_a = frame.heights[b]) != null ? _a : 0 : 0, segments, rows);
+        const peak = mapLevel(frame ? (_b = frame.peaks[b]) != null ? _b : 0 : 0, segments, rows);
+        for (let s = 1; s <= rows; s++) {
+          const y = top + area - s * segHeight - (s - 1) * layout.gap;
+          const on = s <= lit || s == peak;
+          ctx.fillStyle = on ? this.colorOf(s / rows, s == peak && s > lit) : dim;
+          ctx.fillRect(x, y, barWidth, Math.max(1, segHeight));
+        }
+      }
+      if (large) {
+        ctx.fillStyle = style.color;
+        ctx.globalAlpha = 0.7;
+        ctx.font = `${Math.round(10 * dpr)}px sans-serif`;
+        ctx.textAlign = "center";
+        for (const [freq, label] of LABELS) {
+          const index = bands * Math.log(freq / 20) / Math.log(1e3);
+          ctx.fillText(label, index * (barWidth + gap) - gap / 2, height - Math.round(3 * dpr));
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+    // green, then yellow, then red towards the top; the peak marker is white
+    colorOf(position, isPeak) {
+      if (isPeak) {
+        return "#ffffff";
+      }
+      if (position > 0.85) {
+        return "#ff3b30";
+      }
+      if (position > 0.65) {
+        return "#ffcc00";
+      }
+      return "#34c759";
+    }
+  };
+  customElements.define("cyp-spectrum", Spectrum);
 
   // app/js/elements/tag.ts
   var ICONS2 = {
@@ -1834,6 +2657,38 @@
   };
   customElements.define("cyp-path", Path);
 
+  // app/js/elements/search.ts
+  var Search = class extends HTMLElement {
+    constructor() {
+      super();
+      this.onSubmit = () => {
+      };
+      const form = node("form", {}, "", this);
+      node("input", { type: "text" }, "", form);
+      button({ icon: "magnify" }, "", form);
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        this.onSubmit();
+      });
+    }
+    get value() {
+      return this.input.value.trim();
+    }
+    set value(value) {
+      this.input.value = value;
+    }
+    get input() {
+      return query(this, "input", HTMLInputElement);
+    }
+    focus() {
+      this.input.focus();
+    }
+    pending(pending) {
+      this.classList.toggle("pending", pending);
+    }
+  };
+  customElements.define("cyp-search", Search);
+
   // app/js/elements/filter.ts
   var SELECTOR = ["cyp-tag", "cyp-path", "cyp-song"].join(", ");
   var Filter = class extends HTMLElement {
@@ -1869,9 +2724,9 @@
 
   // app/js/elements/file-tools.ts
   var SORT_KEYS = ["name", "modified"];
-  var STORAGE_KEY = "cyp-library-sort";
+  var STORAGE_KEY2 = "cyp-library-sort";
   var DEBOUNCE = 400;
-  var LABELS = {
+  var LABELS2 = {
     name: "Name",
     modified: "Date"
   };
@@ -1880,7 +2735,7 @@
   }
   function loadSort() {
     try {
-      const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      const data = JSON.parse(localStorage.getItem(STORAGE_KEY2) || "null");
       if (isSortOrder(data)) {
         return { key: data.key, desc: data.desc };
       }
@@ -1890,7 +2745,7 @@
   }
   function saveSort(order) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(order));
+      localStorage.setItem(STORAGE_KEY2, JSON.stringify(order));
     } catch (e) {
     }
   }
@@ -1974,7 +2829,7 @@
         const button3 = this.buttons[key];
         const active = this.order.key == key;
         clear(button3);
-        text(LABELS[key], button3);
+        text(LABELS2[key], button3);
         button3.classList.toggle("active", active);
         button3.setAttribute("aria-pressed", String(active));
         if (active) {
@@ -2415,6 +3270,108 @@
     }
   }
 
+  // app/js/eta.ts
+  var SPEED_WINDOW_MS = 15e3;
+  var MIN_SPAN_MS = 1500;
+  function addSample(samples2, sample, windowMs = SPEED_WINDOW_MS) {
+    const last = samples2[samples2.length - 1];
+    const kept = last && sample.bytes < last.bytes ? [] : samples2.filter((s) => sample.t - s.t <= windowMs);
+    kept.push(sample);
+    return kept;
+  }
+  function speedOf(samples2) {
+    const first = samples2[0];
+    const last = samples2[samples2.length - 1];
+    if (!first || !last) {
+      return null;
+    }
+    const span = last.t - first.t;
+    if (span < MIN_SPAN_MS) {
+      return null;
+    }
+    return Math.max(0, (last.bytes - first.bytes) / (span / 1e3));
+  }
+  function etaSeconds(bytesLeft, speed, totalKnown) {
+    if (!totalKnown || speed === null || speed < 1) {
+      return null;
+    }
+    if (bytesLeft <= 0) {
+      return 0;
+    }
+    return bytesLeft / speed;
+  }
+  function formatEta(seconds) {
+    if (seconds === null) {
+      return "";
+    }
+    if (seconds < 10) {
+      return "a few seconds left";
+    }
+    if (seconds < 45) {
+      return "less than a minute left";
+    }
+    if (seconds < 90) {
+      return "about 1 min left";
+    }
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) {
+      return `about ${minutes} min left`;
+    }
+    const hours = Math.floor(minutes / 60);
+    const rest = Math.round((seconds - hours * 3600) / 60);
+    if (rest == 60) {
+      return `about ${hours + 1} h left`;
+    }
+    return rest == 0 ? `about ${hours} h left` : `about ${hours} h ${rest} min left`;
+  }
+  function formatSpeed(bytesPerSecond) {
+    if (bytesPerSecond === null) {
+      return "";
+    }
+    if (bytesPerSecond >= 1024 * 1024) {
+      return `${(bytesPerSecond / (1024 * 1024)).toFixed(1)} MB/s`;
+    }
+    return `${Math.round(bytesPerSecond / 1024)} kB/s`;
+  }
+  var megabytes = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
+  function progressView(p, speed) {
+    const totalKnown = p.bytesTotal > 0 && !p.bytesUnknown;
+    const fraction = totalKnown ? Math.min(1, Math.max(0, p.bytesDone / p.bytesTotal)) : null;
+    const files = p.filesTotal > 0 ? `${Math.min(p.filesDone, p.filesTotal)} of ${p.filesTotal} files` : "";
+    if (p.running) {
+      const parts = [];
+      if (fraction !== null) {
+        parts.push(`${Math.floor(fraction * 100)}%`);
+        parts.push(`${megabytes(p.bytesDone)} of ${megabytes(p.bytesTotal)} MB`);
+      } else if (p.bytesDone > 0) {
+        parts.push(`${megabytes(p.bytesDone)} MB`);
+      }
+      if (files) {
+        parts.push(files);
+      }
+      const rate = formatSpeed(speed);
+      if (rate) {
+        parts.push(rate);
+      }
+      const eta = formatEta(fraction === null ? null : etaSeconds(p.bytesTotal - p.bytesDone, speed, true));
+      if (eta) {
+        parts.push(eta);
+      }
+      return { state: fraction === null ? "indeterminate" : "running", fraction, text: parts.join(" \xB7 ") };
+    }
+    if (p.failed) {
+      return { state: "failed", fraction, text: "Failed" };
+    }
+    if (p.stopped) {
+      return { state: "stopped", fraction, text: `Stopped${files ? ` \xB7 ${files}` : ""}` };
+    }
+    if (p.finished) {
+      const size = p.bytesDone > 0 ? ` \xB7 ${megabytes(p.bytesDone)} MB` : "";
+      return { state: "done", fraction: 1, text: `Done${files ? ` \xB7 ${files}` : ""}${size}` };
+    }
+    return { state: "idle", fraction: 0, text: "" };
+  }
+
   // app/js/elements/fetch-settings.ts
   var MAX_ERROR_LINES = 3;
   var enabledInput = byId("fetch-enabled", HTMLInputElement);
@@ -2422,21 +3379,27 @@
   var keyInput = byId("fetch-key", HTMLInputElement);
   var keyToggle = byId("fetch-key-toggle", HTMLButtonElement);
   var dirInput = byId("fetch-dir", HTMLInputElement);
+  var dirEffective = byId("fetch-dir-effective", HTMLDivElement);
   var intervalInput = byId("fetch-interval", HTMLInputElement);
   var rsgainInput = byId("fetch-rsgain", HTMLInputElement);
   var saveButton = byId("fetch-save", HTMLButtonElement);
   var runButton = byId("fetch-run", HTMLButtonElement);
   var statusLine = byId("fetch-status", HTMLDivElement);
   var resultBox = byId("fetch-result", HTMLDivElement);
+  var progressBox = byId("fetch-progress", HTMLDivElement);
+  var bar = byId("fetch-bar", HTMLDivElement);
+  var barFill = byId("fetch-bar-fill", HTMLDivElement);
+  var progressText = byId("fetch-progress-text", HTMLDivElement);
   var syncRunning = false;
   var syncStopping = false;
+  var samples = [];
   var savedEnabled = false;
   function setStatus(text2) {
     statusLine.textContent = text2;
   }
-  var megabytes = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
+  var megabytes2 = (bytes) => (bytes / (1024 * 1024)).toFixed(1);
   var gigabytes = (bytes) => (bytes / (1024 * 1024 * 1024)).toFixed(2);
-  async function loadSettings2() {
+  async function loadSettings() {
     try {
       const res = await fetch("/fetch/settings", { cache: "no-store" });
       const s = await res.json();
@@ -2444,7 +3407,8 @@
       urlInput.value = s.url;
       keyInput.value = s.key;
       dirInput.value = s.dir;
-      dirInput.placeholder = `Default: ${s.musicDir}`;
+      dirInput.placeholder = `Empty = MPD music folder (${s.musicDir}). Default for new installs: ${s.defaultDir}`;
+      dirEffective.textContent = `Syncs into: ${s.effectiveDir}`;
       intervalInput.value = String(s.intervalMinutes);
       rsgainInput.checked = s.rsgain;
       savedEnabled = s.enabled;
@@ -2454,10 +3418,14 @@
     }
   }
   keyToggle.addEventListener("click", () => {
-    const hidden = keyInput.type == "password";
-    keyInput.type = hidden ? "text" : "password";
-    keyToggle.textContent = hidden ? "Hide" : "Show";
+    const show = keyInput.type == "password";
+    keyInput.type = show ? "text" : "password";
+    keyToggle.dataset["shown"] = show ? "1" : "";
+    keyToggle.title = show ? "Hide key" : "Show key";
+    keyToggle.setAttribute("aria-label", keyToggle.title);
+    keyToggle.setAttribute("aria-pressed", String(show));
   });
+  keyToggle.setAttribute("aria-label", keyToggle.title);
   saveButton.addEventListener("click", async () => {
     const body = {
       enabled: enabledInput.checked,
@@ -2478,6 +3446,9 @@
     }
     updateRunButton();
     setStatus(data.ok ? "Saved." : `Not saved: ${data.error}`);
+    if (data.ok) {
+      loadSettings();
+    }
   });
   function statusLineEl(text2, className = "fetch-line") {
     return node("div", { className, title: text2 }, text2);
@@ -2485,8 +3456,32 @@
   function countLines(p) {
     return [
       statusLineEl(`Downloaded ${p.downloaded} \xB7 Already there ${p.alreadyThere} \xB7 Conflicts ${p.conflicts} \xB7 Failed ${p.failed}`),
-      statusLineEl(`Copied ${megabytes(p.bytesDone)} MB of ${megabytes(p.bytesTotal)} MB \xB7 Library ${p.libraryFiles} files / ${gigabytes(p.librarySize)} GB`)
+      statusLineEl(`Copied ${megabytes2(p.bytesDone)} MB of ${megabytes2(p.bytesTotal)} MB \xB7 Library ${p.libraryFiles} files / ${gigabytes(p.librarySize)} GB`)
     ];
+  }
+  function renderBar(p, speed) {
+    const result = p.result;
+    const view = progressView({
+      running: p.running,
+      stopped: !p.running && !!(result == null ? void 0 : result.stopped),
+      failed: !p.running && !!result && !result.ok,
+      finished: !p.running && !!result && result.ok && !result.stopped,
+      bytesDone: p.bytesDone,
+      bytesTotal: p.bytesTotal,
+      bytesUnknown: p.bytesUnknown,
+      filesDone: p.downloaded + p.failed,
+      filesTotal: p.total
+    }, speed);
+    progressBox.hidden = view.state == "idle";
+    bar.dataset["state"] = view.state;
+    if (view.fraction === null) {
+      bar.removeAttribute("aria-valuenow");
+      barFill.style.width = "";
+    } else {
+      bar.setAttribute("aria-valuenow", String(Math.round(view.fraction * 100)));
+      barFill.style.width = `${(view.fraction * 100).toFixed(1)}%`;
+    }
+    progressText.textContent = view.text;
   }
   function renderProgress(p) {
     const lines = [];
@@ -2538,6 +3533,10 @@
       const p = await res.json();
       renderProgress(p);
       if (p.running) {
+        samples = addSample(samples, { t: Date.now(), bytes: p.bytesDone });
+      }
+      renderBar(p, p.running ? speedOf(samples) : null);
+      if (p.running) {
         setRunning(true, p.stopping);
         setStatus(p.updatingLibrary ? "Updating library..." : p.stopping ? "Stopping..." : "Syncing...");
         return;
@@ -2562,11 +3561,13 @@
     if (syncRunning) {
       setRunning(true, true);
       setStatus("Stopping...");
-      await fetch("/fetch/stop", { method: "POST" });
+      await fetch("/fetch/stop", { method: "POST", headers: { "Content-Type": "application/json" } });
       return;
     }
     resultBox.replaceChildren();
-    const res = await fetch("/fetch/run", { method: "POST" });
+    samples = [];
+    progressBox.hidden = true;
+    const res = await fetch("/fetch/run", { method: "POST", headers: { "Content-Type": "application/json" } });
     const data = await res.json();
     if (!data.ok) {
       setStatus("Not started");
@@ -2586,7 +3587,7 @@
     }
   }
   updateRunButton();
-  loadSettings2();
+  loadSettings();
   resumeIfRunning();
 
   // app/js/elements/shutdown.ts
@@ -2595,7 +3596,7 @@
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 2e3);
     try {
-      await fetch("/settings", { method: "GET", cache: "no-store", signal: controller.signal });
+      await fetch("/library/status", { method: "GET", cache: "no-store", signal: controller.signal });
       return true;
     } catch (e) {
       return false;
@@ -2621,7 +3622,7 @@
       beginShutdown();
       button3.disabled = true;
       button3.textContent = "Shutting down\u2026";
-      await fetch("/shutdown", { method: "POST" });
+      await fetch("/shutdown", { method: "POST", headers: { "Content-Type": "application/json" } });
       watchForShutdown(button3);
     });
   }
@@ -2679,7 +3680,7 @@
     button3.addEventListener("click", async () => {
       show("Refreshing\u2026", true);
       try {
-        const res = await fetch("/refresh", { method: "POST" });
+        const res = await fetch("/refresh", { method: "POST", headers: { "Content-Type": "application/json" } });
         const data = await res.json();
         if (data.ok) {
           wasUpdating = true;

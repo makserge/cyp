@@ -1,0 +1,118 @@
+cyp-eq {
+	--spacing: 8px;
+	overflow: auto;
+	font-size: 16px;
+
+	&:not([hidden]) { display: block; }
+
+	.eq-block {
+		margin: var(--spacing);
+		padding-bottom: var(--spacing);
+		border-bottom: 1px solid var(--bg-alt);
+		white-space: normal;
+	}
+
+	h3 { margin: 0 0 var(--spacing); font-size: 18px; line-height: 24px; }
+
+	.eq-head {
+		.flex-row;
+		flex-wrap: wrap;
+		gap: var(--spacing);
+
+		label { .flex-row; gap: 4px; margin-right: auto; font-weight: bold; }
+		button {
+			padding: 6px 14px;
+			border: 1px solid var(--fg);
+			border-radius: 4px;
+		}
+	}
+
+	.eq-clip {
+		margin-top: var(--spacing);
+		color: #e0a030;
+	}
+
+	.eq-message {
+		margin-top: var(--spacing);
+		&:empty { display: none; }
+		&.eq-problem { color: #e05252; }
+	}
+
+	// ten vertical sliders; the native range input is rotated, so it works with touch and keyboard
+	.eq-bands {
+		.flex-row;
+		justify-content: space-between;
+		align-items: flex-start;
+		margin: var(--spacing) 0;
+		opacity: 0.5;
+	}
+	&[data-enabled="1"] .eq-bands { opacity: 1; }
+
+	.eq-band {
+		.flex-column;
+		align-items: center;
+		flex: 1 1 0;
+		min-width: 0;
+
+		output { font-size: 13px; font-variant-numeric: tabular-nums; }
+		span { font-size: 13px; }
+	}
+
+	.eq-slider {
+		position: relative;
+		width: 36px;
+		height: 170px;
+
+		input {
+			position: absolute;
+			left: 50%;
+			top: 50%;
+			width: 160px;
+			height: 32px;
+			margin: 0;
+			transform: translate(-50%, -50%) rotate(-90deg);
+			accent-color: var(--primary);
+		}
+	}
+
+	dl {
+		margin: 0;
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		align-items: center;
+		grid-gap: var(--spacing);
+	}
+	dt { font-weight: bold; }
+	dd {
+		margin: 0;
+		.flex-row;
+		gap: var(--spacing);
+
+		input[type=range] { flex: auto; min-width: 0; accent-color: var(--primary); }
+		output { flex: none; min-width: 6ch; text-align: right; font-variant-numeric: tabular-nums; }
+		label { .flex-row; gap: 4px; }
+	}
+
+	.sp-enable {
+		.flex-row;
+		gap: 6px;
+		margin-bottom: var(--spacing);
+		font-weight: bold;
+		small { font-weight: normal; opacity: 0.7; }
+	}
+
+	.sp-options.sp-off { opacity: 0.45; }
+
+	.spectrum-hint {
+		margin-bottom: var(--spacing);
+		padding: 6px 8px;
+		background: var(--bg-alt);
+		border-radius: 4px;
+		font-size: 14px;
+		line-height: 18px;
+		&[hidden] { display: none; }
+
+		.spectrum-message:not(:empty) { color: #e05252; margin-bottom: 4px; }
+		pre { margin: 4px 0 0; font-family: monospace; white-space: pre; overflow: auto; }
+	}
+}

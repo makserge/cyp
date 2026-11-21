@@ -58,7 +58,7 @@ function setupRefreshButton(button: HTMLButtonElement): void {
 	button.addEventListener("click", async () => {
 		show("Refreshing…", true);
 		try {
-			const res = await fetch("/refresh", { method: "POST" });
+			const res = await fetch("/refresh", { method: "POST", headers: { "Content-Type": "application/json" } });
 			const data: RefreshResult = await res.json();
 			if (data.ok) {
 				wasUpdating = true;

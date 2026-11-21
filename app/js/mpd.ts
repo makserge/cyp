@@ -44,7 +44,7 @@ export default class MPD {
 	onChange: (changed: string[]) => void = () => {};
 
 	static async connect(): Promise<MPD> {
-		const response = await fetch("ticket", {method:"POST"});
+		const response = await fetch("ticket", { method: "POST", headers: { "Content-Type": "application/json" } });
 		const data: unknown = await response.json();
 		if (!isTicket(data)) { throw new Error("no ticket from the server"); }
 

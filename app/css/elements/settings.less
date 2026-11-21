@@ -1,3 +1,8 @@
+@keyframes fetch-indeterminate {
+	from { left: 0; }
+	to { left: 70%; }
+}
+
 cyp-settings {
 	--spacing: 8px;
 
@@ -67,8 +72,59 @@ cyp-settings {
 			box-sizing: border-box;
 			padding: 6px 8px;
 		}
-		.fetch-key-toggle { margin-top: var(--spacing); align-self: flex-start; }
+		.fetch-key-row {
+			.flex-row;
+			gap: var(--spacing);
+			input { flex: auto; min-width: 0; }
+		}
+		.fetch-key-toggle {
+			width: 40px;
+			height: 34px;
+			justify-content: center;
+			border: 1px solid var(--fg);
+			border-radius: 4px;
+			.icon { width: var(--icon-size); }
+			&:not([data-shown="1"]) .icon-eye-off { display: none; }
+			&[data-shown="1"] .icon-eye { display: none; }
+		}
 		.action-buttons { margin: var(--spacing) 0 0; }
+
+		// progress bar of the sync: a bar, and under it the numbers, speed and time left
+		.fetch-progress {
+			margin-top: 4px;
+
+			.fetch-bar {
+				height: 10px;
+				border-radius: 5px;
+				overflow: hidden;
+				background: var(--bg-alt);
+				border: 1px solid var(--fg);
+				position: relative;
+			}
+			.fetch-bar-fill {
+				height: 100%;
+				width: 0;
+				background: var(--primary);
+				transition: width 400ms linear;
+			}
+			.fetch-bar[data-state=done] .fetch-bar-fill { background: limegreen; }
+			.fetch-bar[data-state=stopped] .fetch-bar-fill { background: darkorange; }
+			.fetch-bar[data-state=failed] .fetch-bar-fill { background: #e05252; }
+			// unknown total: a moving block instead of a width
+			.fetch-bar[data-state=indeterminate] .fetch-bar-fill {
+				position: absolute;
+				width: 30%;
+				transition: none;
+				animation: fetch-indeterminate 1.2s ease-in-out infinite alternate;
+			}
+			.fetch-progress-text {
+				margin-top: 4px;
+				font-size: 14px;
+				line-height: 18px;
+				font-variant-numeric: tabular-nums;
+				white-space: normal;
+			}
+		}
 
 		.fetch-status { padding: 4px 0 0; margin: var(--spacing) 0 0; min-height: 1em; }
 

@@ -10,7 +10,7 @@ async function isHostAlive(): Promise<boolean> {
 	const controller = new AbortController();
 	const timeout = window.setTimeout(() => controller.abort(), 2000);
 	try {
-		await fetch("/settings", { method: "GET", cache: "no-store", signal: controller.signal });
+		await fetch("/library/status", { method: "GET", cache: "no-store", signal: controller.signal });
 		return true;
 	} catch (e) {
 		return false;
@@ -36,7 +36,7 @@ if (shutdownButton instanceof HTMLButtonElement) {
 		conf.beginShutdown();
 		button.disabled = true;
 		button.textContent = "Shutting down…";
-		await fetch("/shutdown", { method: "POST" });
+		await fetch("/shutdown", { method: "POST", headers: { "Content-Type": "application/json" } });
 		watchForShutdown(button);
 	});
 }

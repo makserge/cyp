@@ -29,101 +29,13 @@ var import_child_process = require("child_process");
 var import_node_static = require("node-static");
 var import_ws2mpd = require("ws2mpd");
 var fetcher = __toESM(require("./fetcher.js"));
+var eq = __toESM(require("./eq.js"));
+var spectrum = __toESM(require("./spectrum.js"));
+var import_guard = require("./guard.js");
+(0, import_guard.installProcessGuards)();
 const app = new import_node_static.Server("./app");
 const port = Number(process.argv[2] || process.env.PORT || 8080);
-const youtube = fetcher.youtubeDirs();
-const cmd = process.env.YOUTUBE || "yt-dlp";
 const tickets = [];
-function escape(arg) {
-  return `'${arg.replace(/'/g, `'\\''`)}'`;
-}
-function isUrl(str) {
-  return str.startsWith("https:");
-}
-function searchYoutube(q, limit, response) {
-  response.setHeader("Content-Type", "text/plain");
-  let query;
-  if (isUrl(q)) {
-    console.log("YouTube searching url", q, limit);
-    query = escape(q);
-  } else {
-    console.log("YouTube searching query", q, limit);
-    query = escape(`ytsearch${limit}:${q}`);
-  }
-  const command = `set -o pipefail; ${cmd} -j ${query} | jq "{id,title}" | jq -s .`;
-  (0, import_child_process.exec)(command, { shell: "bash" }, (error, stdout, stderr) => {
-    if (error) {
-      const message = (stderr || error.message).trim();
-      console.log("YouTube search failed:", message);
-      response.writeHead(500);
-      response.end(message);
-    } else {
-      response.end(stdout);
-    }
-  });
-}
-function downloadYoutube(id, response) {
-  response.setHeader("Content-Type", "text/plain");
-  console.log("YouTube downloading", id);
-  const args = [
-    "-f",
-    "bestaudio",
-    "-o",
-    `${youtube.abs}/%(title)s-%(id)s.%(ext)s`,
-    "--",
-    id
-  ];
-  fs.mkdirSync(youtube.abs, { recursive: true });
-  const child = (0, import_child_process.spawn)(cmd, args);
-  child.stdout.setEncoding("utf8").on("data", (chunk) => response.write(chunk));
-  child.stderr.setEncoding("utf8").on("data", (chunk) => {
-    console.log(chunk.trimEnd());
-    response.write(chunk);
-  });
-  child.on("error", (error) => {
-    console.log("YouTube download failed to start:", error.message);
-    if (!response.headersSent) {
-      response.writeHead(500);
-    }
-    response.end(`
-[cyp] FAILED: ${error.message}
-`);
-  });
-  child.on("close", (code) => {
-    response.end(code == 0 ? "\n[cyp] done\n" : `
-[cyp] FAILED: yt-dlp exited with code ${code}
-`);
-  });
-}
-function handleSettings(response) {
-  response.setHeader("Content-Type", "application/json");
-  const settings = { youtubeDir: youtube.rel };
-  response.end(JSON.stringify(settings));
-}
-function handleYoutubeSearch(url, response) {
-  const q = url.searchParams.get("q");
-  const limit = url.searchParams.get("limit") || "";
-  if (q) {
-    searchYoutube(q, limit, response);
-  } else {
-    response.writeHead(404);
-    response.end();
-  }
-}
-function handleYoutubeDownload(request, response) {
-  let str = "";
-  request.setEncoding("utf8");
-  request.on("data", (chunk) => str += chunk);
-  request.on("end", () => {
-    const id = new URLSearchParams(str).get("id");
-    if (id) {
-      downloadYoutube(id, response);
-    } else {
-      response.writeHead(404);
-      response.end();
-    }
-  });
-}
 function handleTicket(request, response) {
   request.resume().on("end", () => {
     const ticket = crypto.randomBytes(16).toString("hex");
@@ -155,23 +67,41 @@ function handleRefresh(response) {
   });
   response.end(JSON.stringify({ ok: true }));
 }
+let allowed = (0, import_guard.allowedHostnames)();
+let allowedAt = Date.now();
+function allowedNow() {
+  if (Date.now() - allowedAt > 5e3) {
+    allowed = (0, import_guard.allowedHostnames)();
+    allowedAt = Date.now();
+  }
+  return allowed;
+}
+function reject(response, status, error) {
+  response.writeHead(status, { "Content-Type": "application/json" });
+  response.end(JSON.stringify({ ok: false, error }));
+}
 function onRequest(request, response) {
-  var _a;
-  const url = new URL((_a = request.url) != null ? _a : "/", "http://localhost");
+  const url = (0, import_guard.safeUrl)(request.url);
+  if (!url) {
+    request.resume();
+    return reject(response, 400, "bad request URL");
+  }
+  const refused = (0, import_guard.checkRequest)((0, import_guard.infoOf)(request), allowedNow());
+  if (refused) {
+    request.resume();
+    return reject(response, refused.status, refused.error);
+  }
   if (fetcher.handle(request, response, url)) {
+    return;
+  }
+  if (eq.handle(request, response, url)) {
+    return;
+  }
+  if (spectrum.handle(request, response, url)) {
     return;
   }
   const method = request.method;
   const pathname = url.pathname;
-  if (method == "GET" && pathname == "/youtube") {
-    return handleYoutubeSearch(url, response);
-  }
-  if (method == "POST" && pathname == "/youtube") {
-    return handleYoutubeDownload(request, response);
-  }
-  if (method == "GET" && pathname == "/settings") {
-    return handleSettings(response);
-  }
   if (method == "POST" && pathname == "/ticket") {
     return handleTicket(request, response);
   }
@@ -221,7 +151,33 @@ setInterval(() => {
 }, 1e3).unref();
 const httpServer = http.createServer(onRequest).listen(port, "0.0.0.0");
 const passwords = loadPasswords();
-console.log("youtube download dir:", youtube.abs);
-(0, import_ws2mpd.ws2mpd)(httpServer, requestValidator, passwords);
+const mpdUpgrades = http.createServer();
+const spectrumUpgrades = http.createServer();
+httpServer.on("upgrade", (request, socket, head) => {
+  var _a;
+  const url = (0, import_guard.safeUrl)(request.url);
+  const refused = url ? (0, import_guard.checkUpgrade)((0, import_guard.infoOf)(request), allowedNow()) : { status: 400, error: "bad request URL" };
+  if (!url || refused) {
+    socket.write(`HTTP/1.1 ${(_a = refused == null ? void 0 : refused.status) != null ? _a : 400} Refused
+
+Connection: close
+
+Content-Length: 0
+
+
+
+`);
+    socket.destroy();
+    return;
+  }
+  (url.pathname.endsWith("/spectrum") ? spectrumUpgrades : mpdUpgrades).emit("upgrade", request, socket, head);
+});
+(0, import_ws2mpd.ws2mpd)(mpdUpgrades, requestValidator, passwords);
+spectrum.attach(spectrumUpgrades, requestValidator);
 (0, import_ws2mpd.logging)(false);
 fetcher.startTimer();
+const eqProblem = eq.problem();
+if (eqProblem) {
+  console.log("equaliser:", eqProblem);
+}
+eq.restore().catch((error) => console.log("equaliser:", error));

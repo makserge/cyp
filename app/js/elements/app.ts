@@ -17,14 +17,6 @@ function initIcons() {
 	});
 }
 
-interface YoutubeSettings {
-	youtubeDir: string;
-}
-
-function isYoutubeSettings(data: unknown): data is YoutubeSettings {
-	return typeof data == "object" && data !== null && "youtubeDir" in data && typeof data.youtubeDir == "string";
-}
-
 export default class App extends HTMLElement {
 	protected _mpd?: MPD;
 
@@ -46,8 +38,6 @@ export default class App extends HTMLElement {
 
 		window.addEventListener("hashchange", _ => this.onHashChange());
 		this.onHashChange();
-
-		await loadSettings();
 
 		await this.connect();
 		this.dispatchEvent(new CustomEvent("load"));
@@ -159,10 +149,4 @@ function waitForChildren(app: App) {
 
 	const promises = [...unique].map(name => customElements.whenDefined(name));
 	return Promise.all(promises);
-}
-
-async function loadSettings() {
-	const response = await fetch("settings");
-	const settings: unknown = await response.json();
-	if (isYoutubeSettings(settings)) { conf.setYtPath(settings.youtubeDir); }
 }

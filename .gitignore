@@ -1,8 +1,10 @@
 node_modules
-_youtube/*
-!_youtube/.empty
 cyp.service
 passwords.json
 
 *~
 *.bak
+test/.out
+fetch.json
+eq.json
+spectrum.json

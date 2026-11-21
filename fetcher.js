@@ -29,6 +29,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var fetcher_exports = {};
 __export(fetcher_exports, {
   SyncError: () => SyncError,
+  defaultSyncDir: () => defaultSyncDir,
   getLibraryStatus: () => getLibraryStatus,
   getProgress: () => getProgress,
   handle: () => handle,
@@ -39,8 +40,7 @@ __export(fetcher_exports, {
   setRunCommand: () => setRunCommand,
   startTimer: () => startTimer,
   syncOnce: () => syncOnce,
-  updateLibrary: () => updateLibrary,
-  youtubeDirs: () => youtubeDirs
+  updateLibrary: () => updateLibrary
 });
 module.exports = __toCommonJS(fetcher_exports);
 var fs = __toESM(require("fs"));
@@ -48,10 +48,16 @@ var path = __toESM(require("path"));
 var http = __toESM(require("http"));
 var https = __toESM(require("https"));
 var import_child_process = require("child_process");
+var import_fs_safe = require("./fs-safe.js");
 const AUDIO_EXTS = [".mp3", ".flac", ".wav", ".ogg", ".m4a"];
 const MIN_KEY_LENGTH = 16;
 const TICK_MS = 60 * 1e3;
 const FALLBACK_MUSIC_DIR = "/var/lib/mpd/music";
+const DEFAULT_SYNC_DIR = "/srv/share/mpd/music/income";
+function defaultSyncDir() {
+  const fromEnv = process.env.FETCH_DEFAULT_DIR;
+  return fromEnv && path.isAbsolute(fromEnv) ? fromEnv : DEFAULT_SYNC_DIR;
+}
 class SyncError extends Error {
   constructor(message, retryable) {
     super(message);
@@ -104,15 +110,6 @@ function mpdMusicDir() {
   } catch (e) {
   }
   return FALLBACK_MUSIC_DIR;
-}
-function youtubeDirs() {
-  const setting = process.env.YOUTUBE_DIR || "_youtube";
-  const music = mpdMusicDir();
-  if (path.isAbsolute(setting)) {
-    const rel = path.relative(music, setting);
-    return { rel: rel.startsWith("..") ? setting : rel, abs: setting };
-  }
-  return { rel: setting, abs: path.join(music, setting) };
 }
 function defaults() {
   return { enabled: false, url: "", key: "", dir: "", intervalMinutes: 60, rsgain: false };
@@ -169,11 +166,18 @@ function loadSettings() {
     saved = readSettings(JSON.parse(fs.readFileSync(settingsFile(), "utf8")));
   } catch (e) {
   }
-  return { ...defaults(), ...saved };
+  const base = defaults();
+  if (saved.dir === void 0) {
+    base.dir = defaultSyncDir();
+  }
+  return { ...base, ...saved };
 }
 function saveSettings(input) {
   const given = readSettings(input);
   const s = { ...defaults(), ...given };
+  if (given.dir === void 0) {
+    s.dir = loadSettings().dir;
+  }
   s.enabled = Boolean(s.enabled);
   s.rsgain = Boolean(s.rsgain);
   s.url = String(s.url || "").trim().replace(/\/+$/, "");
@@ -194,7 +198,7 @@ function saveSettings(input) {
   if (!Number.isInteger(s.intervalMinutes) || s.intervalMinutes < 5 || s.intervalMinutes > 1440) {
     throw new Error("The interval must be between 5 and 1440 minutes");
   }
-  fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2), { mode: 384 });
+  (0, import_fs_safe.writeFileAtomic)(settingsFile(), JSON.stringify(s, null, 2), 384);
   return s;
 }
 function stoppedError() {
@@ -237,7 +241,7 @@ async function downloadTo(url, key, toFile, onBytes) {
   const res = await openResponse(url, key);
   return new Promise((resolve, reject) => {
     let bytes = 0;
-    const out = fs.createWriteStream(toFile);
+    const out = fs.createWriteStream(toFile, { flags: "wx" });
     res.on("data", (chunk) => {
       bytes += chunk.length;
       onBytes(chunk.length);
@@ -313,6 +317,7 @@ function freshProgress() {
     total: 0,
     bytesDone: 0,
     bytesTotal: 0,
+    bytesUnknown: false,
     downloaded: 0,
     alreadyThere: 0,
     conflicts: 0,
@@ -411,6 +416,12 @@ async function syncOnce(settings, log = console.log) {
   const result = emptyResult();
   try {
     const dir = effectiveDir(settings);
+    if (path.resolve(dir) == path.resolve(defaultSyncDir()) && !fs.existsSync(dir)) {
+      try {
+        fs.mkdirSync(dir, { recursive: true });
+      } catch (e) {
+      }
+    }
     if (!fs.existsSync(dir)) {
       throw new SyncError(`folder does not exist: ${dir}`, false);
     }
@@ -447,6 +458,7 @@ async function syncOnce(settings, log = console.log) {
     progress.conflicts = result.conflicts;
     progress.total = todo.length;
     progress.bytesTotal = todo.reduce((sum, f) => sum + Math.max(0, f.size), 0);
+    progress.bytesUnknown = todo.some((f) => !(f.size > 0));
     const added = [];
     for (const [i, file] of todo.entries()) {
       if (stopRequested) {
@@ -459,6 +471,7 @@ async function syncOnce(settings, log = console.log) {
       const dest = path.join(dir, ...parts);
       const part = dest + ".part";
       try {
+        (0, import_fs_safe.assertNoSymlinks)(dir, parts);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         const url = `${settings.url}/api/v1/files/${parts.map(encodeURIComponent).join("/")}`;
         const bytes = await downloadTo(url, settings.key, part, (n) => {
@@ -575,7 +588,7 @@ function sendJson(response, status, data) {
 function handle(request, response, url) {
   if (request.method == "GET" && url.pathname == "/fetch/settings") {
     const settings = loadSettings();
-    sendJson(response, 200, { ...settings, effectiveDir: effectiveDir(settings), musicDir: mpdMusicDir() });
+    sendJson(response, 200, { ...settings, effectiveDir: effectiveDir(settings), musicDir: mpdMusicDir(), defaultDir: defaultSyncDir() });
     return true;
   }
   if (request.method == "POST" && url.pathname == "/fetch/settings") {
@@ -622,6 +635,7 @@ function handle(request, response, url) {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   SyncError,
+  defaultSyncDir,
   getLibraryStatus,
   getProgress,
   handle,
@@ -632,6 +646,5 @@ function handle(request, response, url) {
   setRunCommand,
   startTimer,
   syncOnce,
-  updateLibrary,
-  youtubeDirs
+  updateLibrary
 });

@@ -4,6 +4,8 @@ Description=Control Your Player
 [Service]
 WorkingDirectory=$PWD
 ExecStart=/usr/bin/env node .
+Restart=on-failure
+RestartSec=3
 
 [Install]
 WantedBy=default.target

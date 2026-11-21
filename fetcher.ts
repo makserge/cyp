@@ -6,6 +6,7 @@ import * as path from "path";
 import * as http from "http";
 import * as https from "https";
 import { execFile } from "child_process";
+import { assertNoSymlinks, writeFileAtomic } from "./fs-safe.js";
 import type { FetchProgress, FetchSettings, LibraryStatus, SyncResult } from "./api.js";
 
 type Settings = FetchSettings;
@@ -15,6 +16,16 @@ const AUDIO_EXTS = [".mp3", ".flac", ".wav", ".ogg", ".m4a"];
 const MIN_KEY_LENGTH = 16;
 const TICK_MS = 60 * 1000;
 const FALLBACK_MUSIC_DIR = "/var/lib/mpd/music";
+
+// The folder a NEW installation starts with (no fetch.json yet, or one without a "dir" entry). Existing installs
+// keep their saved value, and a saved empty Folder keeps its old meaning: the MPD music folder (music_directory).
+// FETCH_DEFAULT_DIR overrides the default, e.g. for a different layout.
+const DEFAULT_SYNC_DIR = "/srv/share/mpd/music/income";
+
+export function defaultSyncDir(): string {
+	const fromEnv = process.env.FETCH_DEFAULT_DIR;
+	return fromEnv && path.isAbsolute(fromEnv) ? fromEnv : DEFAULT_SYNC_DIR;
+}
 
 interface RemoteFile {
 	name: string;
@@ -80,22 +91,11 @@ export function mpdMusicDir(): string {
 	return FALLBACK_MUSIC_DIR;
 }
 
-// YouTube downloads go into the MPD music folder (MPD only sees files there).
-// rel is for MPD "update" (relative to the music folder), abs is where files are written
-export function youtubeDirs(): { rel: string; abs: string } {
-	const setting = process.env.YOUTUBE_DIR || "_youtube";
-	const music = mpdMusicDir();
-	if (path.isAbsolute(setting)) {
-		const rel = path.relative(music, setting);
-		return { rel: rel.startsWith("..") ? setting : rel, abs: setting };
-	}
-	return { rel: setting, abs: path.join(music, setting) };
-}
-
 function defaults(): Settings {
 	return { enabled: false, url: "", key: "", dir: "", intervalMinutes: 60, rsgain: false };
 }
 
+// An empty Folder means the MPD music folder, as it always did
 function effectiveDir(settings: Settings): string {
 	return settings.dir || mpdMusicDir();
 }
@@ -137,13 +137,17 @@ export function loadSettings(): Settings {
 	} catch (e) {
 		// no settings saved yet, or the file is not readable: the defaults apply
 	}
-	return { ...defaults(), ...saved };
+	// Fresh install (no file, or no "dir" in it): the new default folder. A saved "dir": "" stays the MPD music folder.
+	const base = defaults();
+	if (saved.dir === undefined) { base.dir = defaultSyncDir(); }
+	return { ...base, ...saved };
 }
 
 // Validates and stores settings. Throws an Error with a message for the settings page.
 export function saveSettings(input: unknown): Settings {
 	const given = readSettings(input);
 	const s: Settings = { ...defaults(), ...given };
+	if (given.dir === undefined) { s.dir = loadSettings().dir; } // a partial save keeps the folder
 	s.enabled = Boolean(s.enabled);
 	s.rsgain = Boolean(s.rsgain);
 	s.url = String(s.url || "").trim().replace(/\/+$/, "");
@@ -159,7 +163,7 @@ export function saveSettings(input: unknown): Settings {
 	if (!Number.isInteger(s.intervalMinutes) || s.intervalMinutes < 5 || s.intervalMinutes > 1440) {
 		throw new Error("The interval must be between 5 and 1440 minutes");
 	}
-	fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2), { mode: 0o600 });
+	writeFileAtomic(settingsFile(), JSON.stringify(s, null, 2), 0o600);
 	return s;
 }
 
@@ -207,7 +211,7 @@ async function downloadTo(url: string, key: string, toFile: string, onBytes: (n:
 	const res = await openResponse(url, key);
 	return new Promise((resolve, reject) => {
 		let bytes = 0;
-		const out = fs.createWriteStream(toFile);
+		const out = fs.createWriteStream(toFile, { flags: "wx" }); // never opens an existing file or symlink
 		res.on("data", (chunk: Buffer) => {
 			bytes += chunk.length;
 			onBytes(chunk.length);
@@ -278,7 +282,7 @@ let stopRequested = false;
 function freshProgress(): Progress {
 	return {
 		running: false, stopping: false, current: "", index: 0, total: 0,
-		bytesDone: 0, bytesTotal: 0, downloaded: 0, alreadyThere: 0, conflicts: 0, failed: 0,
+		bytesDone: 0, bytesTotal: 0, bytesUnknown: false, downloaded: 0, alreadyThere: 0, conflicts: 0, failed: 0,
 		libraryFiles: 0, librarySize: 0, reindexed: false, updatingLibrary: false, errors: [], result: null,
 	};
 }
@@ -384,6 +388,10 @@ export async function syncOnce(settings: Settings, log: Log = console.log): Prom
 	const result = emptyResult();
 	try {
 		const dir = effectiveDir(settings);
+		if (path.resolve(dir) == path.resolve(defaultSyncDir()) && !fs.existsSync(dir)) {
+			// the default folder is created on first use; any other folder must already exist
+			try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* reported below */ }
+		}
 		if (!fs.existsSync(dir)) { throw new SyncError(`folder does not exist: ${dir}`, false); }
 		try {
 			fs.accessSync(dir, fs.constants.W_OK);
@@ -412,7 +420,9 @@ export async function syncOnce(settings: Settings, log: Log = console.log): Prom
 		progress.alreadyThere = result.alreadyThere;
 		progress.conflicts = result.conflicts;
 		progress.total = todo.length;
+		// the sizes come from the device's file list: summed up front. A file without a size makes the total unknown
 		progress.bytesTotal = todo.reduce((sum, f) => sum + Math.max(0, f.size), 0);
+		progress.bytesUnknown = todo.some(f => !(f.size > 0));
 
 		const added: string[] = [];
 		for (const [i, file] of todo.entries()) {
@@ -423,6 +433,7 @@ export async function syncOnce(settings: Settings, log: Log = console.log): Prom
 			const dest = path.join(dir, ...parts);
 			const part = dest + ".part";
 			try {
+				assertNoSymlinks(dir, parts); // a symlinked subfolder could lead the write out of the sync folder
 				fs.mkdirSync(path.dirname(dest), { recursive: true });
 				const url = `${settings.url}/api/v1/files/${parts.map(encodeURIComponent).join("/")}`;
 				const bytes = await downloadTo(url, settings.key, part, n => { progress.bytesDone += n; });
@@ -522,7 +533,7 @@ function sendJson(response: http.ServerResponse, status: number, data: unknown):
 export function handle(request: http.IncomingMessage, response: http.ServerResponse, url: URL): boolean {
 	if (request.method == "GET" && url.pathname == "/fetch/settings") {
 		const settings = loadSettings();
-		sendJson(response, 200, { ...settings, effectiveDir: effectiveDir(settings), musicDir: mpdMusicDir() });
+		sendJson(response, 200, { ...settings, effectiveDir: effectiveDir(settings), musicDir: mpdMusicDir(), defaultDir: defaultSyncDir() });
 		return true;
 	}
 	if (request.method == "POST" && url.pathname == "/fetch/settings") {

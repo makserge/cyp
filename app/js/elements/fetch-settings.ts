@@ -1,6 +1,8 @@
 // App sync (fetch from the device app): settings form, Sync now / Stop and live progress.
 // Talks to the endpoints of fetcher.ts: /fetch/settings, /fetch/run, /fetch/status, /fetch/stop.
 import * as html from "../html.js";
+import { addSample, progressView, speedOf } from "../eta.js";
+import type { Sample } from "../eta.js";
 import type { ActionResult, FetchProgress, FetchSettingsView, SaveSettingsResult } from "../../../api.js";
 
 
@@ -12,15 +14,21 @@ const urlInput = html.byId("fetch-url", HTMLInputElement);
 const keyInput = html.byId("fetch-key", HTMLInputElement);
 const keyToggle = html.byId("fetch-key-toggle", HTMLButtonElement);
 const dirInput = html.byId("fetch-dir", HTMLInputElement);
+const dirEffective = html.byId("fetch-dir-effective", HTMLDivElement);
 const intervalInput = html.byId("fetch-interval", HTMLInputElement);
 const rsgainInput = html.byId("fetch-rsgain", HTMLInputElement);
 const saveButton = html.byId("fetch-save", HTMLButtonElement);
 const runButton = html.byId("fetch-run", HTMLButtonElement);
 const statusLine = html.byId("fetch-status", HTMLDivElement);
 const resultBox = html.byId("fetch-result", HTMLDivElement);
+const progressBox = html.byId("fetch-progress", HTMLDivElement);
+const bar = html.byId("fetch-bar", HTMLDivElement);
+const barFill = html.byId("fetch-bar-fill", HTMLDivElement);
+const progressText = html.byId("fetch-progress-text", HTMLDivElement);
 
 let syncRunning = false;
 let syncStopping = false;
+let samples: Sample[] = []; // bytes copied over time, for the speed (sliding window)
 let savedEnabled = false; // the switch as saved on the server; a sync can only start when it is on
 
 function setStatus(text: string): void {
@@ -38,7 +46,9 @@ async function loadSettings(): Promise<void> {
 		urlInput.value = s.url;
 		keyInput.value = s.key;
 		dirInput.value = s.dir;
-		dirInput.placeholder = `Default: ${s.musicDir}`;
+		// an empty Folder means the MPD music folder; a new install starts with the default folder filled in
+		dirInput.placeholder = `Empty = MPD music folder (${s.musicDir}). Default for new installs: ${s.defaultDir}`;
+		dirEffective.textContent = `Syncs into: ${s.effectiveDir}`;
 		intervalInput.value = String(s.intervalMinutes);
 		rsgainInput.checked = s.rsgain;
 		savedEnabled = s.enabled;
@@ -48,11 +58,16 @@ async function loadSettings(): Promise<void> {
 	}
 }
 
+// The eye button: the key is hidden (type=password) until it is pressed
 keyToggle.addEventListener("click", () => {
-	const hidden = keyInput.type == "password";
-	keyInput.type = hidden ? "text" : "password";
-	keyToggle.textContent = hidden ? "Hide" : "Show";
+	const show = keyInput.type == "password";
+	keyInput.type = show ? "text" : "password";
+	keyToggle.dataset["shown"] = show ? "1" : "";
+	keyToggle.title = show ? "Hide key" : "Show key";
+	keyToggle.setAttribute("aria-label", keyToggle.title);
+	keyToggle.setAttribute("aria-pressed", String(show));
 });
+keyToggle.setAttribute("aria-label", keyToggle.title);
 
 saveButton.addEventListener("click", async () => {
 	const body = {
@@ -72,6 +87,7 @@ saveButton.addEventListener("click", async () => {
 	if (data.ok) { savedEnabled = data.settings.enabled; }
 	updateRunButton();
 	setStatus(data.ok ? "Saved." : `Not saved: ${data.error}`);
+	if (data.ok) { loadSettings(); } // shows the effective folder
 });
 
 // One line per group of numbers, long names cut with an ellipsis (full text on hover)
@@ -84,6 +100,33 @@ function countLines(p: FetchProgress): HTMLDivElement[] {
 		statusLineEl(`Downloaded ${p.downloaded} · Already there ${p.alreadyThere} · Conflicts ${p.conflicts} · Failed ${p.failed}`),
 		statusLineEl(`Copied ${megabytes(p.bytesDone)} MB of ${megabytes(p.bytesTotal)} MB · Library ${p.libraryFiles} files / ${gigabytes(p.librarySize)} GB`),
 	];
+}
+
+// The bar, speed and time left. Shown while a sync runs and kept after it ends (done / stopped / failed)
+function renderBar(p: FetchProgress, speed: number | null): void {
+	const result = p.result;
+	const view = progressView({
+		running: p.running,
+		stopped: !p.running && !!result?.stopped,
+		failed: !p.running && !!result && !result.ok,
+		finished: !p.running && !!result && result.ok && !result.stopped,
+		bytesDone: p.bytesDone,
+		bytesTotal: p.bytesTotal,
+		bytesUnknown: p.bytesUnknown,
+		filesDone: p.downloaded + p.failed,
+		filesTotal: p.total,
+	}, speed);
+
+	progressBox.hidden = view.state == "idle";
+	bar.dataset["state"] = view.state;
+	if (view.fraction === null) {
+		bar.removeAttribute("aria-valuenow");
+		barFill.style.width = "";
+	} else {
+		bar.setAttribute("aria-valuenow", String(Math.round(view.fraction * 100)));
+		barFill.style.width = `${(view.fraction * 100).toFixed(1)}%`;
+	}
+	progressText.textContent = view.text;
 }
 
 // While a sync runs: what it is doing and the numbers. After it ends: only what happened.
@@ -136,6 +179,8 @@ async function pollProgress(): Promise<void> {
 		const res = await fetch("/fetch/status", { cache: "no-store" });
 		const p: FetchProgress = await res.json();
 		renderProgress(p);
+		if (p.running) { samples = addSample(samples, { t: Date.now(), bytes: p.bytesDone }); }
+		renderBar(p, p.running ? speedOf(samples) : null);
 		if (p.running) {
 			setRunning(true, p.stopping);
 			setStatus(p.updatingLibrary ? "Updating library..." : (p.stopping ? "Stopping..." : "Syncing..."));
@@ -159,12 +204,14 @@ runButton.addEventListener("click", async () => {
 	if (syncRunning) {
 		setRunning(true, true);
 		setStatus("Stopping...");
-		await fetch("/fetch/stop", { method: "POST" });
+		await fetch("/fetch/stop", { method: "POST", headers: { "Content-Type": "application/json" } });
 		return;
 	}
 
 	resultBox.replaceChildren();
-	const res = await fetch("/fetch/run", { method: "POST" });
+	samples = [];
+	progressBox.hidden = true;
+	const res = await fetch("/fetch/run", { method: "POST", headers: { "Content-Type": "application/json" } });
 	const data: ActionResult = await res.json();
 	if (!data.ok) {
 		setStatus("Not started");

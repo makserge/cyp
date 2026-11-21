@@ -39,12 +39,63 @@
 					<button class="random" data-icon="shuffle"></button>
 				</div>
 			</cyp-player>
+			<cyp-spectrum hidden></cyp-spectrum>
 		</header>
 		<main>
 			<cyp-queue></cyp-queue>
 			<cyp-playlists></cyp-playlists>
 			<cyp-library></cyp-library>
-			<cyp-yt></cyp-yt>
+			<cyp-eq>
+				<section class="eq-block">
+					<div class="eq-head">
+						<label><input type="checkbox" class="eq-enabled" /> Equaliser on</label>
+						<select class="eq-preset" aria-label="Preset"></select>
+						<button class="eq-reset" type="button">Reset</button>
+					</div>
+					<div class="eq-message" role="status"></div>
+					<div class="eq-bands"></div>
+					<dl>
+						<dt>Preamp</dt>
+						<dd><input class="eq-preamp" type="range" min="-12" max="12" step="0.5" value="0" /><output class="eq-preamp-value"></output></dd>
+						<dt>Balance <small>L &#8592; &#8594; R</small></dt>
+						<dd><input class="eq-balance" type="range" min="-100" max="100" step="1" value="0" /><output class="eq-balance-value"></output></dd>
+					</dl>
+					<div class="eq-clip" role="status" hidden>Clipping risk: a band plus the preamp is above +12 dB. Lower the preamp or the band.</div>
+				</section>
+				<section class="eq-block">
+					<h3>Spectrum analyser</h3>
+					<label class="sp-enable"><input type="checkbox" name="sp-enabled" checked /> Show spectrum analyser <small>(switch off on a slow device: the server then does no analysis at all)</small></label>
+					<div class="spectrum-hint" hidden>
+						<div class="spectrum-message"></div>
+						<div>The analyser needs this output in <code>mpd.conf</code> (restart MPD afterwards):</div>
+						<pre></pre>
+					</div>
+					<dl class="sp-options">
+						<dt>Segments</dt>
+						<dd>
+							<select name="sp-segments">
+								<option value="8">8</option>
+								<option value="12">12</option>
+								<option value="16">16</option>
+								<option value="24">24</option>
+								<option value="32">32</option>
+							</select>
+						</dd>
+						<dt>Auto gain</dt>
+						<dd><label><input type="checkbox" name="sp-agc" /> Bars use the full height</label></dd>
+						<dt>Gain release</dt>
+						<dd><input type="range" name="sp-agcReleaseMs" step="500" /><output class="sp-agcReleaseMs-value"></output></dd>
+						<dt>Peak hold</dt>
+						<dd><input type="range" name="sp-peakHoldMs" step="100" /><output class="sp-peakHoldMs-value"></output></dd>
+						<dt>Peak fall</dt>
+						<dd><input type="range" name="sp-peakFallPerSec" step="0.1" /><output class="sp-peakFallPerSec-value"></output></dd>
+						<dt>Bar fall</dt>
+						<dd><input type="range" name="sp-barFallPerSec" step="0.5" /><output class="sp-barFallPerSec-value"></output></dd>
+						<dt>Visual delay</dt>
+						<dd><input type="range" name="sp-offsetMs" step="10" /><output class="sp-offsetMs-value"></output></dd>
+					</dl>
+				</section>
+			</cyp-eq>
 			<cyp-settings>
 				<dl>
 					<dt>Theme</dt>
@@ -70,15 +121,6 @@
 							Green
 						</label>
 					</dd>
-					<dt>YouTube results</dt>
-					<dd>
-						<select name="yt-limit">
-							<option value="1">1</option>
-							<option value="3">3</option>
-							<option value="5">5</option>
-							<option value="10">10</option>
-						</select>
-					</dd>
 				</dl>
 				<div class="action-buttons">
 					<button id="refresh-btn" type="button">Refresh content</button>
@@ -92,11 +134,14 @@
 						<dd><input id="fetch-url" type="url" placeholder="http://192.168.1.20:47831" /></dd>
 						<dt>Key</dt>
 						<dd>
-							<input id="fetch-key" type="password" autocomplete="off" />
-							<button id="fetch-key-toggle" class="fetch-key-toggle" type="button">Show</button>
+							<div class="fetch-key-row">
+								<input id="fetch-key" type="password" autocomplete="off" />
+								<button id="fetch-key-toggle" class="fetch-key-toggle" type="button" title="Show key" aria-pressed="false" data-icon="eye eye-off"></button>
+							</div>
 						</dd>
 						<dt>Folder</dt>
-						<dd><input id="fetch-dir" type="text" placeholder="MPD music folder" /></dd>
+						<dd><input id="fetch-dir" type="text" placeholder="/srv/share/mpd/music/income" />
+							<div id="fetch-dir-effective" class="fetch-line"></div></dd>
 						<dt>Check every (minutes)</dt>
 						<dd><input id="fetch-interval" type="number" min="5" max="1440" step="1" /></dd>
 						<dt>Auto gain</dt>
@@ -107,6 +152,12 @@
 						<button id="fetch-run" type="button">Sync now</button>
 					</div>
 					<div id="fetch-status" class="fetch-status"></div>
+					<div id="fetch-progress" class="fetch-progress" hidden>
+						<div id="fetch-bar" class="fetch-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+							<div id="fetch-bar-fill" class="fetch-bar-fill"></div>
+						</div>
+						<div id="fetch-progress-text" class="fetch-progress-text"></div>
+					</div>
 					<div id="fetch-result" class="fetch-result" role="status" aria-live="polite"></div>
 				</section>
 			</cyp-settings>
@@ -121,12 +172,12 @@
 				</button>
 				<button data-for="playlists" data-icon="playlist-music"><span>Playlists</span></button>
 				<button data-for="library" data-icon="library-music"><span>Library</span></button>
-				<button data-for="yt" data-icon="download"><span>YouTube</span></button>
+				<button data-for="eq" data-icon="equalizer"><span>EQ</span></button>
 				<button data-for="settings" data-icon="settings"><span>Settings</span></button>
 			</cyp-menu>
 		</footer>
 		</cyp-app>
 
-		<script type="module" src="cyp.js?3"></script>
+		<script type="module" src="cyp.js?4"></script>
 	</body>
 </html>

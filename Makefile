@@ -7,8 +7,10 @@ JS := $(APP)/cyp.js
 ICONS := $(APP)/js/icons.ts
 SYSD_USER := ~/.config/systemd/user
 SERVICE := cyp.service
+SERVER_JS := index.js fetcher.js eq.js eq-math.js spectrum.js spectrum-math.js spectrum-frame.js guard.js fs-safe.js loop-guard.js
+SERVER_TS := $(SERVER_JS:.js=.ts) api.ts
 
-all: typecheck $(CSS) $(JS) index.js fetcher.js
+all: typecheck $(CSS) $(JS) $(SERVER_JS)
 
 # type checks the page (app/) and the server; esbuild below only strips the types
 typecheck:
@@ -20,16 +22,17 @@ icons: $(ICONS)
 $(ICONS): $(APP)/icons/*
 	$(APP)/svg2js.sh $(APP)/icons > $@
 
-$(JS): $(APP)/js/* $(APP)/js/elements/* api.ts
+$(JS): $(APP)/js/* $(APP)/js/elements/* api.ts eq-math.ts spectrum-frame.ts
 	$(ESBUILD) --bundle --target=es2017 $(APP)/js/cyp.ts --outfile=$@
 
-# the server: index.ts (routes) loads fetcher.js, compiled from fetcher.ts
-index.js: index.ts fetcher.ts api.ts
-	$(ESBUILD) index.ts --platform=node --format=cjs --target=node10 --outfile=$@
+# the server: index.ts (routes) loads the other compiled files (fetcher.js, eq.js, spectrum.js and their pure maths),
+# each compiled from the .ts file of the same name
+$(SERVER_JS): %.js: %.ts $(SERVER_TS)
+	$(ESBUILD) $< --platform=node --format=cjs --target=node10 --outfile=$@
 
-# second sync (node side), written in TypeScript; index.js loads the compiled fetcher.js
-fetcher.js: fetcher.ts api.ts
-	$(ESBUILD) fetcher.ts --platform=node --format=cjs --target=node10 --outfile=$@
+# unit tests (sync progress/ETA, equaliser, spectrum maths), run with plain node
+test:
+	npm test
 
 $(CSS): $(APP)/css/* $(APP)/css/elements/*
 	$(LESS) -x $(APP)/css/cyp.less > $@
@@ -44,14 +47,14 @@ watch: all
 	while inotifywait -e MODIFY -r --exclude '~$$' $(APP)/css $(APP)/js ; do make $^ ; done
 
 clean:
-	rm -f $(SERVICE) $(CSS) $(JS) index.js fetcher.js
+	rm -f $(SERVICE) $(CSS) $(JS) $(SERVER_JS)
 
 docker-image:
 	docker build -t cyp .
 
 docker-run:
-	docker run --network=host -v "$$(pwd)"/_youtube:/cyp/_youtube cyp
+	docker run --network=host cyp
 
-.PHONY: all typecheck watch icons service clean
+.PHONY: all typecheck test watch icons service clean
 
 .DELETE_ON_ERROR:
