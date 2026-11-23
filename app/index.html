@@ -62,38 +62,13 @@
 					</dl>
 					<div class="eq-clip" role="status" hidden>Clipping risk: a band plus the preamp is above +12 dB. Lower the preamp or the band.</div>
 				</section>
-				<section class="eq-block">
+				<section class="eq-block spectrum-block" hidden>
 					<h3>Spectrum analyser</h3>
-					<label class="sp-enable"><input type="checkbox" name="sp-enabled" checked /> Show spectrum analyser <small>(switch off on a slow device: the server then does no analysis at all)</small></label>
-					<div class="spectrum-hint" hidden>
+					<div class="spectrum-hint">
 						<div class="spectrum-message"></div>
 						<div>The analyser needs this output in <code>mpd.conf</code> (restart MPD afterwards):</div>
 						<pre></pre>
 					</div>
-					<dl class="sp-options">
-						<dt>Segments</dt>
-						<dd>
-							<select name="sp-segments">
-								<option value="8">8</option>
-								<option value="12">12</option>
-								<option value="16">16</option>
-								<option value="24">24</option>
-								<option value="32">32</option>
-							</select>
-						</dd>
-						<dt>Auto gain</dt>
-						<dd><label><input type="checkbox" name="sp-agc" /> Bars use the full height</label></dd>
-						<dt>Gain release</dt>
-						<dd><input type="range" name="sp-agcReleaseMs" step="500" /><output class="sp-agcReleaseMs-value"></output></dd>
-						<dt>Peak hold</dt>
-						<dd><input type="range" name="sp-peakHoldMs" step="100" /><output class="sp-peakHoldMs-value"></output></dd>
-						<dt>Peak fall</dt>
-						<dd><input type="range" name="sp-peakFallPerSec" step="0.1" /><output class="sp-peakFallPerSec-value"></output></dd>
-						<dt>Bar fall</dt>
-						<dd><input type="range" name="sp-barFallPerSec" step="0.5" /><output class="sp-barFallPerSec-value"></output></dd>
-						<dt>Visual delay</dt>
-						<dd><input type="range" name="sp-offsetMs" step="10" /><output class="sp-offsetMs-value"></output></dd>
-					</dl>
 				</section>
 			</cyp-eq>
 			<cyp-settings>
@@ -144,6 +119,8 @@
 							<div id="fetch-dir-effective" class="fetch-line"></div></dd>
 						<dt>Check every (minutes)</dt>
 						<dd><input id="fetch-interval" type="number" min="5" max="1440" step="1" /></dd>
+						<dt>Max streams</dt>
+						<dd><input id="fetch-max-streams" type="number" min="1" max="8" step="1" placeholder="Auto" title="Most parallel downloads; empty = automatic" /></dd>
 						<dt>Auto gain</dt>
 						<dd><label><input type="checkbox" id="fetch-rsgain" /> Write ReplayGain tags (needs rsgain)</label></dd>
 					</dl>
@@ -178,6 +155,6 @@
 		</footer>
 		</cyp-app>
 
-		<script type="module" src="cyp.js?4"></script>
+		<script type="module" src="cyp.js?11"></script>
 	</body>
 </html>

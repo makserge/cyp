@@ -1,14 +1,12 @@
 // The "EQ" page: the ALSA equaliser (10 bands, preamp, balance, presets, on/off; server: eq.ts)
-// and the settings of the spectrum analyser (server: spectrum.ts, shown in spectrum.ts).
+// and the MPD setup hint of the spectrum analyser (server: spectrum.ts, shown by elements/spectrum.ts; it has no settings).
 // Every change is sent to the server, which validates, saves and applies it; the page then shows what the server answered.
 import Component from "../component.js";
 import * as html from "../html.js";
 import { BANDS, clippingRisk, presetName } from "../../../eq-math.js";
 import type { EqSettings } from "../../../eq-math.js";
-import { SPECTRUM_LIMITS } from "../../../spectrum-frame.js";
-import type { SpectrumSettings } from "../../../spectrum-frame.js";
-import { onSpectrumState, pokeSpectrum, startSpectrum } from "../spectrum-client.js";
-import type { EqResult, EqView, SpectrumResult } from "../../../api.js";
+import { onSpectrumState, startSpectrum } from "../spectrum-client.js";
+import type { EqResult, EqView } from "../../../api.js";
 
 
 const SEND_DELAY_MS = 150;
@@ -55,16 +53,11 @@ class Equaliser extends Component {
 	protected pointerDown = false; // a slider is held: the server's answer must not move it
 	protected waiting: EqResult | null = null; // the newest answer that came while a slider was held
 
-	protected spectrumControls: Record<string, HTMLInputElement | HTMLSelectElement> = {};
-	protected spectrumSliders: Record<string, Slider> = {};
-	protected spectrumEnabled!: HTMLInputElement;
-	protected spectrumTimer: number | null = null;
-	protected spectrumPending: Partial<SpectrumSettings> = {};
 
 	override connectedCallback() {
 		super.connectedCallback();
 		this.buildEq();
-		this.buildSpectrum();
+		html.query(this, ".spectrum-hint pre", HTMLElement).textContent = FIFO_HINT;
 		this.addEventListener("pointerdown", e => {
 			if (e.target instanceof HTMLInputElement && e.target.type == "range") { this.pointerDown = true; }
 		});
@@ -81,8 +74,7 @@ class Equaliser extends Component {
 		this.loadEq();
 		startSpectrum();
 		onSpectrumState(state => {
-			this.showSpectrumSettings(state.settings);
-			this.showSpectrumHint(state.available, state.message, state.settings.enabled !== false);
+			this.showSpectrumHint(state.available, state.message);
 		});
 	}
 
@@ -219,87 +211,10 @@ class Equaliser extends Component {
 		}
 	}
 
-	// --- spectrum analyser settings ---
+	// --- spectrum analyser: no settings, only the hint how to set up MPD when the FIFO is missing ---
 
-	protected buildSpectrum() {
-		const num = (name: string, format: (v: number) => string, scale = 1) => {
-			const input = html.query(this, `[name=sp-${name}]`, HTMLInputElement);
-			const key = name as keyof SpectrumSettings;
-			this.spectrumControls[name] = input;
-			this.spectrumSliders[name] = slider(input, html.query(this, `.sp-${name}-value`, HTMLElement), format,
-				v => this.queueSpectrum({ [key]: v * scale }));
-		};
-		num("peakHoldMs", v => `${v} ms`);
-		num("peakFallPerSec", v => `${v.toFixed(1)}/s`);
-		num("barFallPerSec", v => `${v.toFixed(1)}/s`);
-		num("agcReleaseMs", v => `${(v / 1000).toFixed(1)} s`);
-		num("offsetMs", v => `${v} ms`);
-
-		const segments = html.query(this, "[name=sp-segments]", HTMLSelectElement);
-		segments.addEventListener("change", () => this.queueSpectrum({ segments: Number(segments.value) }));
-		this.spectrumControls["segments"] = segments;
-
-		const enabled = html.query(this, "[name=sp-enabled]", HTMLInputElement);
-		enabled.addEventListener("change", () => {
-			this.greySpectrum(enabled.checked);
-			this.queueSpectrum({ enabled: enabled.checked });
-		});
-		this.spectrumEnabled = enabled; // not in spectrumControls: it stays usable when the rest is greyed out
-
-		const agc = html.query(this, "[name=sp-agc]", HTMLInputElement);
-		agc.addEventListener("change", () => this.queueSpectrum({ agc: agc.checked }));
-		this.spectrumControls["agc"] = agc;
-
-		for (const [name, input] of Object.entries(this.spectrumControls)) {
-			const limits = SPECTRUM_LIMITS[name as keyof SpectrumSettings];
-			if (input instanceof HTMLInputElement && input.type == "range" && limits) {
-				input.min = String(limits[0]);
-				input.max = String(limits[1]);
-			}
-		}
-		html.query(this, ".spectrum-hint pre", HTMLElement).textContent = FIFO_HINT;
-	}
-
-	protected queueSpectrum(change: Partial<SpectrumSettings>) {
-		Object.assign(this.spectrumPending, change);
-		if (this.spectrumTimer !== null) { clearTimeout(this.spectrumTimer); }
-		this.spectrumTimer = window.setTimeout(async () => {
-			const body = this.spectrumPending;
-			this.spectrumPending = {};
-			this.spectrumTimer = null;
-			try {
-				const result = await postJson<SpectrumResult>("/spectrum/settings", body);
-				if (!result.ok) { alert(`Not saved: ${result.error}`); }
-				if ("enabled" in body) { pokeSpectrum(); } // the strip appears or goes at once, not at the next poll
-			} catch (e) {
-				alert(`Not saved: ${e}`);
-			}
-		}, SEND_DELAY_MS);
-	}
-
-	// The server pushes its settings over the WebSocket, so all pages agree
-	protected showSpectrumSettings(s: SpectrumSettings) {
-		if (this.spectrumTimer !== null) { return; } // the user is moving a slider: do not fight it
-		for (const [name, slider] of Object.entries(this.spectrumSliders)) {
-			slider.set(Number(s[name as keyof SpectrumSettings]));
-		}
-		const segments = this.spectrumControls["segments"];
-		if (segments instanceof HTMLSelectElement) { segments.value = String(s.segments); }
-		const agc = this.spectrumControls["agc"];
-		if (agc instanceof HTMLInputElement) { agc.checked = s.agc; }
-		this.spectrumEnabled.checked = s.enabled !== false;
-		this.greySpectrum(s.enabled !== false);
-	}
-
-	// the other spectrum controls make no sense while the analyser is off
-	protected greySpectrum(enabled: boolean) {
-		for (const input of Object.values(this.spectrumControls)) { input.disabled = !enabled; }
-		html.query(this, ".sp-options", HTMLElement).classList.toggle("sp-off", !enabled);
-	}
-
-	protected showSpectrumHint(available: boolean, message: string, enabled: boolean) {
-		const hint = html.query(this, ".spectrum-hint", HTMLElement);
-		hint.hidden = available || !enabled;
+	protected showSpectrumHint(available: boolean, message: string) {
+		html.query(this, ".spectrum-block", HTMLElement).hidden = available;
 		html.query(this, ".spectrum-hint .spectrum-message", HTMLElement).textContent = message;
 	}
 }

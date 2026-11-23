@@ -1,7 +1,7 @@
 // App sync (fetch from the device app): settings form, Sync now / Stop and live progress.
 // Talks to the endpoints of fetcher.ts: /fetch/settings, /fetch/run, /fetch/status, /fetch/stop.
 import * as html from "../html.js";
-import { addSample, progressView, speedOf } from "../eta.js";
+import { addSample, formatSpeed, progressView, speedOf } from "../eta.js";
 import type { Sample } from "../eta.js";
 import type { ActionResult, FetchProgress, FetchSettingsView, SaveSettingsResult } from "../../../api.js";
 
@@ -17,6 +17,7 @@ const dirInput = html.byId("fetch-dir", HTMLInputElement);
 const dirEffective = html.byId("fetch-dir-effective", HTMLDivElement);
 const intervalInput = html.byId("fetch-interval", HTMLInputElement);
 const rsgainInput = html.byId("fetch-rsgain", HTMLInputElement);
+const maxStreamsInput = html.byId("fetch-max-streams", HTMLInputElement);
 const saveButton = html.byId("fetch-save", HTMLButtonElement);
 const runButton = html.byId("fetch-run", HTMLButtonElement);
 const statusLine = html.byId("fetch-status", HTMLDivElement);
@@ -51,6 +52,7 @@ async function loadSettings(): Promise<void> {
 		dirEffective.textContent = `Syncs into: ${s.effectiveDir}`;
 		intervalInput.value = String(s.intervalMinutes);
 		rsgainInput.checked = s.rsgain;
+		maxStreamsInput.value = s.maxStreams ? String(s.maxStreams) : ""; // empty = automatic
 		savedEnabled = s.enabled;
 		updateRunButton();
 	} catch (e) {
@@ -77,6 +79,7 @@ saveButton.addEventListener("click", async () => {
 		dir: dirInput.value,
 		intervalMinutes: Number(intervalInput.value),
 		rsgain: rsgainInput.checked,
+		maxStreams: maxStreamsInput.value.trim() === "" ? 0 : Number(maxStreamsInput.value), // empty = automatic
 	};
 	const res = await fetch("/fetch/settings", {
 		method: "POST",
@@ -100,6 +103,23 @@ function countLines(p: FetchProgress): HTMLDivElement[] {
 		statusLineEl(`Downloaded ${p.downloaded} · Already there ${p.alreadyThere} · Conflicts ${p.conflicts} · Failed ${p.failed}`),
 		statusLineEl(`Copied ${megabytes(p.bytesDone)} MB of ${megabytes(p.bytesTotal)} MB · Library ${p.libraryFiles} files / ${gigabytes(p.librarySize)} GB`),
 	];
+}
+
+// Streams and the measured ceiling of the link, while files are copied: "Streams 4 (up to 8) · Link 38.2 MB/s (network)"
+function streamsLine(p: FetchProgress): HTMLDivElement[] {
+	if (p.streams <= 0 && p.ceilingBytesPerSecond === null) { return []; }
+	const parts: string[] = [];
+	if (p.streams > 0) { parts.push(`Streams ${p.streams} (up to ${p.streamsMax})`); }
+	if (p.ceilingBytesPerSecond !== null) {
+		parts.push(`Link ${formatSpeed(p.ceilingBytesPerSecond)}${p.limit ? ` (${p.limit})` : ""}`);
+	}
+	return [statusLineEl(parts.join(" · "))];
+}
+
+// "Album/01.mp3" or "Album/01.mp3 and 3 more"
+function copyingText(p: FetchProgress): string {
+	const more = p.currentFiles.length - 1;
+	return `Copying ${p.index} of ${p.total}: ${p.current}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 // The bar, speed and time left. Shown while a sync runs and kept after it ends (done / stopped / failed)
@@ -137,12 +157,15 @@ function renderProgress(p: FetchProgress): void {
 	if (p.running) {
 		if (p.updatingLibrary) {
 			lines.push(statusLineEl("Updating the library…"));
+		} else if (p.phase == "tagging") {
+			lines.push(statusLineEl("Tagging the new files…"));
+		} else if (p.phase == "probing") {
+			lines.push(statusLineEl("Measuring the connection…"));
 		} else {
-			lines.push(statusLineEl(p.stopping
-				? "Stopping after the current chunk…"
-				: `Copying ${p.index} of ${p.total}: ${p.current}`));
+			lines.push(statusLineEl(p.stopping ? "Stopping after the current chunk…" : copyingText(p)));
 		}
 		lines.push(...countLines(p));
+		lines.push(...streamsLine(p));
 	} else if (p.result) {
 		if (p.result.stopped) { lines.push(statusLineEl("Stopped by you. Copied files were kept.")); }
 		if (p.reindexed) { lines.push(statusLineEl("Library updated.")); }

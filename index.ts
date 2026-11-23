@@ -75,7 +75,6 @@ function onRequest(request: http.IncomingMessage, response: http.ServerResponse)
 	if (refused) { request.resume(); return reject(response, refused.status, refused.error); }
 	if (fetcher.handle(request, response, url)) { return; }
 	if (eq.handle(request, response, url)) { return; }
-	if (spectrum.handle(request, response, url)) { return; }
 
 	const method = request.method;
 	const pathname = url.pathname;
@@ -137,10 +136,10 @@ httpServer.on("upgrade", (request, socket, head) => {
 	const url = safeUrl(request.url);
 	const refused = url ? checkUpgrade(infoOf(request), allowedNow()) : { status: 400, error: "bad request URL" };
 	if (!url || refused) {
-		socket.write(`HTTP/1.1 ${refused?.status ?? 400} Refused
-Connection: close
-Content-Length: 0
-
+		socket.write(`HTTP/1.1 ${refused?.status ?? 400} Refused
+Connection: close
+Content-Length: 0
+
 `);
 		socket.destroy();
 		return;

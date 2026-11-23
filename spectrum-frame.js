@@ -18,124 +18,78 @@ var __copyProps = (to, from, except, desc) => {
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 var spectrum_frame_exports = {};
 __export(spectrum_frame_exports, {
-  BANDS: () => BANDS,
-  FRAME_HEADER: () => FRAME_HEADER,
-  FRAME_MAGIC: () => FRAME_MAGIC,
-  FRAME_VERSION: () => FRAME_VERSION,
-  SPECTRUM_LIMITS: () => SPECTRUM_LIMITS,
-  decodeFrame: () => decodeFrame,
-  defaultSpectrumSettings: () => defaultSpectrumSettings,
-  enabledFromEnv: () => enabledFromEnv,
-  encodeFrame: () => encodeFrame,
+  PCM_HEADER: () => PCM_HEADER,
+  PCM_MAGIC: () => PCM_MAGIC,
+  PCM_VERSION: () => PCM_VERSION,
+  decodePcm: () => decodePcm,
+  encodePcm: () => encodePcm,
   isSpectrumState: () => isSpectrumState,
-  spectrumGate: () => spectrumGate,
-  validateSpectrum: () => validateSpectrum
+  parseVisible: () => parseVisible
 });
 module.exports = __toCommonJS(spectrum_frame_exports);
-const BANDS = 32;
-const FRAME_MAGIC = 83;
-const FRAME_VERSION = 1;
-const FRAME_HEADER = 8;
-function defaultSpectrumSettings() {
-  return { enabled: true, segments: 16, agc: true, agcReleaseMs: 4e3, peakHoldMs: 800, peakFallPerSec: 0.8, barFallPerSec: 4, offsetMs: 0 };
-}
-const SPECTRUM_LIMITS = {
-  enabled: [0, 1],
-  segments: [4, 48],
-  agc: [0, 1],
-  agcReleaseMs: [500, 3e4],
-  peakHoldMs: [0, 3e3],
-  peakFallPerSec: [0.1, 5],
-  barFallPerSec: [0.5, 20],
-  offsetMs: [-200, 500]
-};
-function validateSpectrum(input, base = defaultSpectrumSettings()) {
-  if (typeof input != "object" || input === null || Array.isArray(input)) {
-    throw new Error("the settings must be an object");
-  }
-  const data = input;
-  const result = { ...base };
-  for (const key of Object.keys(data)) {
-    if (!(key in SPECTRUM_LIMITS)) {
-      throw new Error(`unknown setting: ${key.slice(0, 40)}`);
-    }
-    const value = data[key];
-    if (key == "agc" || key == "enabled") {
-      if (typeof value != "boolean") {
-        throw new Error(`${key} must be true or false`);
-      }
-      result[key] = value;
-      continue;
-    }
-    const [min, max] = SPECTRUM_LIMITS[key];
-    if (typeof value != "number" || !Number.isFinite(value)) {
-      throw new Error(`${key} must be a number`);
-    }
-    if (value < min || value > max) {
-      throw new Error(`${key} must be between ${min} and ${max}`);
-    }
-    result[key] = key == "segments" || key.endsWith("Ms") ? Math.round(value) : value;
-  }
-  return result;
-}
-function enabledFromEnv(value, saved) {
-  if (value !== void 0 && ["0", "false", "off", "no"].includes(value.trim().toLowerCase())) {
-    return false;
-  }
-  return saved;
-}
-function spectrumGate(enabled, connectedClients, visibleClients) {
-  return { accept: enabled, read: enabled && visibleClients > 0, warmUp: enabled && connectedClients > 0 };
-}
-function encodeFrame(frame) {
-  const bands = frame.heights.length;
-  const out = new Uint8Array(FRAME_HEADER + bands * 2);
+const PCM_MAGIC = 80;
+const PCM_VERSION = 1;
+const PCM_HEADER = 12;
+function encodePcm(frame) {
+  var _a;
+  const out = new Uint8Array(PCM_HEADER + frame.samples.length * 2);
   const view = new DataView(out.buffer);
-  out[0] = FRAME_MAGIC;
-  out[1] = FRAME_VERSION;
-  out[2] = bands;
-  out[3] = frame.segments;
-  view.setUint32(4, Math.floor(frame.time) >>> 0);
-  out.set(frame.heights, FRAME_HEADER);
-  out.set(frame.peaks, FRAME_HEADER + bands);
+  out[0] = PCM_MAGIC;
+  out[1] = PCM_VERSION;
+  out[2] = frame.channels;
+  view.setUint32(4, frame.rate >>> 0);
+  view.setUint32(8, frame.seq >>> 0);
+  for (let i = 0; i < frame.samples.length; i++) {
+    view.setInt16(PCM_HEADER + i * 2, (_a = frame.samples[i]) != null ? _a : 0, true);
+  }
   return out;
 }
-function decodeFrame(buffer) {
-  var _a, _b;
-  if (buffer.byteLength < FRAME_HEADER) {
+function decodePcm(buffer) {
+  var _a;
+  if (buffer.byteLength < PCM_HEADER) {
     return null;
   }
   const bytes = new Uint8Array(buffer);
+  if (bytes[0] != PCM_MAGIC || bytes[1] != PCM_VERSION) {
+    return null;
+  }
+  const channels = (_a = bytes[2]) != null ? _a : 0;
+  const payload = buffer.byteLength - PCM_HEADER;
+  if (channels != 1 && channels != 2 || payload % (2 * channels) != 0) {
+    return null;
+  }
   const view = new DataView(buffer);
-  if (bytes[0] != FRAME_MAGIC || bytes[1] != FRAME_VERSION) {
+  const rate = view.getUint32(4);
+  if (rate < 8e3 || rate > 96e3) {
     return null;
   }
-  const bands = (_a = bytes[2]) != null ? _a : 0;
-  if (bands == 0 || buffer.byteLength != FRAME_HEADER + bands * 2) {
-    return null;
+  const samples = new Int16Array(payload / 2);
+  for (let i = 0; i < samples.length; i++) {
+    samples[i] = view.getInt16(PCM_HEADER + i * 2, true);
   }
-  return {
-    time: view.getUint32(4),
-    segments: (_b = bytes[3]) != null ? _b : 0,
-    heights: bytes.slice(FRAME_HEADER, FRAME_HEADER + bands),
-    peaks: bytes.slice(FRAME_HEADER + bands)
-  };
+  return { channels, rate, seq: view.getUint32(8), samples };
 }
 function isSpectrumState(data) {
-  return typeof data == "object" && data !== null && "type" in data && data.type == "state" && "available" in data && typeof data.available == "boolean" && "playing" in data && typeof data.playing == "boolean" && "settings" in data && typeof data.settings == "object";
+  return typeof data == "object" && data !== null && "type" in data && data.type == "state" && "available" in data && typeof data.available == "boolean" && "playing" in data && typeof data.playing == "boolean";
+}
+function parseVisible(text) {
+  try {
+    const data = JSON.parse(text);
+    if (typeof data != "object" || data === null || !("visible" in data) || typeof data.visible != "boolean") {
+      return null;
+    }
+    return { visible: data.visible };
+  } catch (e) {
+    return null;
+  }
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
-  BANDS,
-  FRAME_HEADER,
-  FRAME_MAGIC,
-  FRAME_VERSION,
-  SPECTRUM_LIMITS,
-  decodeFrame,
-  defaultSpectrumSettings,
-  enabledFromEnv,
-  encodeFrame,
+  PCM_HEADER,
+  PCM_MAGIC,
+  PCM_VERSION,
+  decodePcm,
+  encodePcm,
   isSpectrumState,
-  spectrumGate,
-  validateSpectrum
+  parseVisible
 });

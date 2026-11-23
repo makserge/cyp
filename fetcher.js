@@ -28,7 +28,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 var fetcher_exports = {};
 __export(fetcher_exports, {
-  SyncError: () => SyncError,
+  SyncError: () => import_transfer.SyncError,
   defaultSyncDir: () => defaultSyncDir,
   getLibraryStatus: () => getLibraryStatus,
   getProgress: () => getProgress,
@@ -45,25 +45,18 @@ __export(fetcher_exports, {
 module.exports = __toCommonJS(fetcher_exports);
 var fs = __toESM(require("fs"));
 var path = __toESM(require("path"));
-var http = __toESM(require("http"));
-var https = __toESM(require("https"));
 var import_child_process = require("child_process");
 var import_fs_safe = require("./fs-safe.js");
+var import_transfer = require("./transfer.js");
 const AUDIO_EXTS = [".mp3", ".flac", ".wav", ".ogg", ".m4a"];
 const MIN_KEY_LENGTH = 16;
 const TICK_MS = 60 * 1e3;
 const FALLBACK_MUSIC_DIR = "/var/lib/mpd/music";
+const MAX_STREAMS_SETTING = 8;
 const DEFAULT_SYNC_DIR = "/srv/share/mpd/music/income";
 function defaultSyncDir() {
   const fromEnv = process.env.FETCH_DEFAULT_DIR;
   return fromEnv && path.isAbsolute(fromEnv) ? fromEnv : DEFAULT_SYNC_DIR;
-}
-class SyncError extends Error {
-  constructor(message, retryable) {
-    super(message);
-    this.stopped = false;
-    this.retryable = retryable;
-  }
 }
 function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
@@ -112,7 +105,7 @@ function mpdMusicDir() {
   return FALLBACK_MUSIC_DIR;
 }
 function defaults() {
-  return { enabled: false, url: "", key: "", dir: "", intervalMinutes: 60, rsgain: false };
+  return { enabled: false, url: "", key: "", dir: "", intervalMinutes: 60, rsgain: false, maxStreams: 0 };
 }
 function effectiveDir(settings) {
   return settings.dir || mpdMusicDir();
@@ -140,6 +133,7 @@ function readSettings(data) {
   const dir = expect("dir", "dir" in data ? data.dir : void 0, "text", isString);
   const intervalMinutes = expect("intervalMinutes", "intervalMinutes" in data ? data.intervalMinutes : void 0, "a number", isNumber);
   const rsgain = expect("rsgain", "rsgain" in data ? data.rsgain : void 0, "true or false", isBool);
+  const maxStreams = expect("maxStreams", "maxStreams" in data ? data.maxStreams : void 0, "a number", isNumber);
   if (enabled !== void 0) {
     result.enabled = enabled;
   }
@@ -157,6 +151,9 @@ function readSettings(data) {
   }
   if (rsgain !== void 0) {
     result.rsgain = rsgain;
+  }
+  if (maxStreams !== void 0) {
+    result.maxStreams = maxStreams;
   }
   return result;
 }
@@ -184,6 +181,7 @@ function saveSettings(input) {
   s.key = String(s.key || "").trim();
   s.dir = String(s.dir || "").trim();
   s.intervalMinutes = Number(s.intervalMinutes);
+  s.maxStreams = Number(s.maxStreams);
   if (s.enabled) {
     if (!/^https?:\/\/[^\s]+$/.test(s.url)) {
       throw new Error("The phone address must start with http:// or https://");
@@ -198,64 +196,11 @@ function saveSettings(input) {
   if (!Number.isInteger(s.intervalMinutes) || s.intervalMinutes < 5 || s.intervalMinutes > 1440) {
     throw new Error("The interval must be between 5 and 1440 minutes");
   }
+  if (!Number.isInteger(s.maxStreams) || s.maxStreams < 0 || s.maxStreams > MAX_STREAMS_SETTING) {
+    throw new Error(`Max streams must be 0 (automatic) or a whole number up to ${MAX_STREAMS_SETTING}`);
+  }
   (0, import_fs_safe.writeFileAtomic)(settingsFile(), JSON.stringify(s, null, 2), 384);
   return s;
-}
-function stoppedError() {
-  const error = new SyncError("stopped", false);
-  error.stopped = true;
-  return error;
-}
-function openResponse(url, key) {
-  return new Promise((resolve, reject) => {
-    const lib = url.startsWith("https:") ? https : http;
-    const req = lib.get(url, { headers: { Authorization: `Bearer ${key}` }, timeout: 3e4 }, (res) => {
-      var _a;
-      if (res.statusCode === 401) {
-        res.resume();
-        return reject(new SyncError("the phone app rejected the key", false));
-      }
-      if (res.statusCode !== 200) {
-        res.resume();
-        return reject(new SyncError(`the phone app answered ${res.statusCode}`, ((_a = res.statusCode) != null ? _a : 0) >= 500));
-      }
-      resolve(res);
-    });
-    req.on("timeout", () => req.destroy(new SyncError("the phone app did not answer in time", true)));
-    req.on("error", (error) => reject(new SyncError(`cannot reach the phone app: ${error.message}`, true)));
-  });
-}
-async function fetchText(url, key) {
-  const res = await openResponse(url, key);
-  return new Promise((resolve, reject) => {
-    let body = "";
-    res.setEncoding("utf8");
-    res.on("data", (chunk) => {
-      body += chunk;
-    });
-    res.on("end", () => resolve(body));
-    res.on("error", reject);
-  });
-}
-async function downloadTo(url, key, toFile, onBytes) {
-  const res = await openResponse(url, key);
-  return new Promise((resolve, reject) => {
-    let bytes = 0;
-    const out = fs.createWriteStream(toFile, { flags: "wx" });
-    res.on("data", (chunk) => {
-      bytes += chunk.length;
-      onBytes(chunk.length);
-      if (stopRequested) {
-        res.destroy();
-        out.destroy();
-        reject(stoppedError());
-      }
-    });
-    res.on("error", reject);
-    out.on("error", reject);
-    out.on("finish", () => resolve(bytes));
-    res.pipe(out);
-  });
 }
 function relativeParts(name) {
   if (name.length === 0 || /\\/.test(name)) {
@@ -292,19 +237,6 @@ function localFiles(dir) {
   walk(dir, "");
   return files;
 }
-function removePartFiles(dir) {
-  const walk = (current) => {
-    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-      const full = path.join(current, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.name.endsWith(".part")) {
-        fs.unlinkSync(full);
-      }
-    }
-  };
-  walk(dir);
-}
 let running = false;
 let lastRun = 0;
 let stopRequested = false;
@@ -327,7 +259,16 @@ function freshProgress() {
     reindexed: false,
     updatingLibrary: false,
     errors: [],
-    result: null
+    result: null,
+    phase: "idle",
+    streams: 0,
+    streamsMax: 0,
+    ceilingBytesPerSecond: null,
+    limit: "",
+    currentFiles: [],
+    bytesPerSecond: null,
+    etaSeconds: null,
+    resumedBytes: 0
   };
 }
 function emptyResult() {
@@ -343,8 +284,22 @@ function emptyResult() {
   };
 }
 const progress = freshProgress();
+const speedModel = new import_transfer.SpeedEwma(15e3);
+let speedAt = 0;
 function getProgress() {
-  return { ...progress, errors: [...progress.errors] };
+  if (progress.running && progress.phase == "copying") {
+    const now = Date.now();
+    if (now - speedAt >= 250) {
+      speedAt = now;
+      speedModel.update(now, progress.bytesDone - progress.resumedBytes);
+    }
+    progress.bytesPerSecond = speedModel.speed;
+    progress.etaSeconds = (0, import_transfer.etaOf)(progress.bytesTotal - progress.bytesDone, speedModel.speed, progress.bytesTotal > 0 && !progress.bytesUnknown);
+  } else if (!progress.running) {
+    progress.bytesPerSecond = null;
+    progress.etaSeconds = null;
+  }
+  return { ...progress, errors: [...progress.errors], currentFiles: [...progress.currentFiles] };
 }
 function requestStop() {
   if (!running) {
@@ -402,7 +357,7 @@ function updateLibrary(source, options = {}) {
   return done;
 }
 async function syncOnce(settings, log = console.log) {
-  var _a, _b;
+  var _a;
   if (running) {
     return { ...emptyResult(), ok: false, error: "a sync is already running" };
   }
@@ -412,7 +367,10 @@ async function syncOnce(settings, log = console.log) {
   running = true;
   stopRequested = false;
   lastRun = Date.now();
-  Object.assign(progress, freshProgress(), { running: true });
+  Object.assign(progress, freshProgress(), { running: true, phase: "listing" });
+  speedModel.reset(Date.now(), 0);
+  speedAt = 0;
+  const client = new import_transfer.Http(settings.key);
   const result = emptyResult();
   try {
     const dir = effectiveDir(settings);
@@ -423,19 +381,19 @@ async function syncOnce(settings, log = console.log) {
       }
     }
     if (!fs.existsSync(dir)) {
-      throw new SyncError(`folder does not exist: ${dir}`, false);
+      throw new import_transfer.SyncError(`folder does not exist: ${dir}`, false);
     }
     try {
       fs.accessSync(dir, fs.constants.W_OK);
     } catch (e) {
-      throw new SyncError(`cyp cannot write to ${dir}: give the user that runs cyp write access to this folder (see README, Folder permissions)`, false);
+      throw new import_transfer.SyncError(`cyp cannot write to ${dir}: give the user that runs cyp write access to this folder (see README, Folder permissions)`, false);
     }
-    const remote = JSON.parse(await fetchText(`${settings.url}/api/v1/files`, settings.key));
+    const remote = JSON.parse(await client.getText(`${settings.url}/api/v1/files`));
     if (!Array.isArray(remote)) {
-      throw new SyncError("unexpected answer from the phone app", false);
+      throw new import_transfer.SyncError("unexpected answer from the phone app", false);
     }
     const remoteFiles = remote.filter(isRemoteFile);
-    removePartFiles(dir);
+    (0, import_transfer.cleanStaleParts)(dir);
     const local = localFiles(dir);
     for (const [name, size] of local) {
       if (isSafeAudioName(name)) {
@@ -460,58 +418,90 @@ async function syncOnce(settings, log = console.log) {
     progress.bytesTotal = todo.reduce((sum, f) => sum + Math.max(0, f.size), 0);
     progress.bytesUnknown = todo.some((f) => !(f.size > 0));
     const added = [];
-    for (const [i, file] of todo.entries()) {
-      if (stopRequested) {
-        result.stopped = true;
-        break;
-      }
-      progress.index = i + 1;
-      progress.current = file.name;
-      const parts = (_a = relativeParts(file.name)) != null ? _a : [];
+    const byUrl = /* @__PURE__ */ new Map();
+    const files = todo.map((file) => {
+      var _a2;
+      const parts = (_a2 = relativeParts(file.name)) != null ? _a2 : [];
       const dest = path.join(dir, ...parts);
-      const part = dest + ".part";
-      try {
+      const url = `${settings.url}/api/v1/files/${parts.map(encodeURIComponent).join("/")}`;
+      byUrl.set(url, { file, dest, parts });
+      const sha = typeof file.sha256 == "string" && /^[0-9a-fA-F]{64}$/.test(file.sha256) ? file.sha256 : null;
+      return { name: file.name, size: file.size, sha256: sha, url, part: dest + ".part" };
+    });
+    const info = (f) => byUrl.get(f.url);
+    let started = 0;
+    const hooks = {
+      onBytes: (n) => {
+        progress.bytesDone += n;
+      },
+      onStreams: (k, max) => {
+        progress.streams = k;
+        progress.streamsMax = max;
+      },
+      onCeiling: (c, limit) => {
+        progress.ceilingBytesPerSecond = c;
+        progress.limit = limit;
+      },
+      onPhase: (phase) => {
+        progress.phase = phase;
+        if (phase == "copying") {
+          speedModel.reset(Date.now(), progress.bytesDone - progress.resumedBytes);
+        }
+      },
+      onActive: (names) => {
+        var _a2;
+        progress.currentFiles = names;
+        progress.current = (_a2 = names[0]) != null ? _a2 : progress.current;
+        started = Math.max(started, progress.downloaded + progress.failed + names.length);
+        progress.index = Math.min(progress.total, started);
+      },
+      beforeFile: (f) => {
+        const { dest, parts } = info(f);
         (0, import_fs_safe.assertNoSymlinks)(dir, parts);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        const url = `${settings.url}/api/v1/files/${parts.map(encodeURIComponent).join("/")}`;
-        const bytes = await downloadTo(url, settings.key, part, (n) => {
-          progress.bytesDone += n;
-        });
-        if (file.size > 0 && bytes !== file.size) {
-          throw new SyncError(`size mismatch for ${file.name}`, false);
-        }
+      },
+      onFileDone: (f) => {
+        const { file, dest } = info(f);
         if (fs.existsSync(dest)) {
-          fs.unlinkSync(part);
+          fs.unlinkSync(f.part);
           result.conflicts++;
           progress.conflicts = result.conflicts;
-          continue;
+          return "conflict";
         }
-        fs.renameSync(part, dest);
+        fs.renameSync(f.part, dest);
         added.push(file.name);
         result.downloaded++;
         progress.downloaded = result.downloaded;
         progress.libraryFiles++;
         progress.librarySize += Math.max(0, file.size);
-      } catch (error) {
-        if (fs.existsSync(part)) {
-          fs.unlinkSync(part);
-        }
-        if (error instanceof SyncError && error.stopped || stopRequested) {
-          result.stopped = true;
-          break;
-        }
-        if (error instanceof SyncError && error.retryable) {
-          throw error;
-        }
+        return "added";
+      },
+      onFileFailed: (f, error) => {
         result.failed++;
         progress.failed = result.failed;
-        const message = `${file.name}: ${errorMessage(error)}`;
+        const message = `${f.name}: ${errorMessage(error)}`;
         result.errors.push(message);
         progress.errors.push(message);
-        log(`sync: failed ${file.name}: ${errorMessage(error)}`);
+        log(`sync: failed ${f.name}: ${errorMessage(error)}`);
       }
+    };
+    const engine = new import_transfer.TransferEngine(settings.url, client, hooks, {
+      maxStreams: settings.maxStreams,
+      isStopped: () => stopRequested,
+      log,
+      probeDir: dir
+    });
+    const outcome = await engine.run(files, (bytes) => {
+      progress.resumedBytes = bytes;
+    });
+    if (outcome.error) {
+      throw outcome.error;
+    }
+    if (outcome.stopped || stopRequested) {
+      result.stopped = true;
     }
     if (added.length > 0 && settings.rsgain) {
+      progress.phase = "tagging";
       await runCommand("rsgain", ["easy", dir]);
       await runCommand("mpc", ["replaygain", "track"]);
     }
@@ -522,10 +512,11 @@ async function syncOnce(settings, log = console.log) {
         result.errors.push("folder is outside the MPD music folder: run 'mpc update' manually");
       } else {
         progress.updatingLibrary = true;
+        progress.phase = "updating";
         const update = await updateLibrary("sync", { rel });
         progress.updatingLibrary = false;
         if (!update.ok) {
-          throw new SyncError((_b = update.error) != null ? _b : "mpc update failed", false);
+          throw new import_transfer.SyncError((_a = update.error) != null ? _a : "mpc update failed", false);
         }
         result.reindexed = true;
         progress.reindexed = true;
@@ -543,7 +534,11 @@ async function syncOnce(settings, log = console.log) {
     progress.running = false;
     progress.stopping = false;
     progress.updatingLibrary = false;
+    progress.phase = "idle";
+    progress.streams = 0;
+    progress.currentFiles = [];
     progress.result = result;
+    client.close();
   }
   return result;
 }

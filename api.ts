@@ -5,7 +5,6 @@
 
 
 import type { EqSettings } from "./eq-math.js";
-import type { SpectrumSettings } from "./spectrum-frame.js";
 
 
 // Saved settings of the app sync (fetch.json)
@@ -16,6 +15,7 @@ export interface FetchSettings {
 	dir: string;
 	intervalMinutes: number;
 	rsgain: boolean;
+	maxStreams: number; // upper limit of parallel streams: 0 = automatic (the controller picks up to 8)
 }
 
 // GET /fetch/settings: the saved settings plus what the server resolved from them
@@ -67,7 +67,19 @@ export interface FetchProgress {
 	updatingLibrary: boolean;
 	errors: string[];
 	result: SyncResult | null;
+	// fast sync (transfer.ts)
+	phase: FetchPhase;
+	streams: number; // parallel streams right now (0 when idle)
+	streamsMax: number; // the most the controller may use now (setting, server's X-Max-Streams)
+	ceilingBytesPerSecond: number | null; // measured ceiling: the probe, raised by any better 3 s window; null = not measured
+	limit: string; // "network" or "disk" (or empty): what limits the ceiling when a probe ran
+	currentFiles: string[]; // files in progress (up to 8)
+	bytesPerSecond: number | null; // server-side speed, exponentially weighted over 15 s; null at the start
+	etaSeconds: number | null; // from bytesPerSecond; null when unknown
+	resumedBytes: number; // bytes of earlier partial files that this run continued (already in bytesDone)
 }
+
+export type FetchPhase = "idle" | "listing" | "probing" | "copying" | "tagging" | "updating";
 
 // GET /library/status: the one MPD library update shared by "Refresh content" and the app sync
 export interface LibraryStatus {
@@ -100,16 +112,4 @@ export interface EqView {
 
 export type EqResult =
 	| { ok: true; view: EqView }
-	| { ok: false; error: string };
-
-// GET /spectrum/settings, POST /spectrum/settings (spectrum.ts)
-export interface SpectrumView {
-	settings: SpectrumSettings;
-	fifoPath: string;
-	available: boolean; // the MPD fifo output exists
-	message: string;
-}
-
-export type SpectrumResult =
-	| { ok: true; view: SpectrumView }
 	| { ok: false; error: string };

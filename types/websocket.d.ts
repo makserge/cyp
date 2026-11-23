@@ -11,7 +11,7 @@ declare module "websocket" {
 	export interface Connection {
 		socket: Socket;
 		sendUTF(data: string): void;
-		sendBytes(data: Uint8Array): void;
+		sendBytes(data: Buffer): void; // a Buffer only: the library throws for a plain Uint8Array
 		close(reasonCode?: number, description?: string): void;
 		on(event: "message", listener: (message: Message) => void): void;
 		on(event: "close" | "error", listener: () => void): void;

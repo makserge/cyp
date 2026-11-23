@@ -29,8 +29,11 @@ cyp-song {
 				bottom: 0;
 				background-color: var(--primary);
 				width: calc(100% * var(--progress, 0));
+				max-width: 100%; // never wider than the item, whatever the value
 				height: var(--border-width);
 			}
+			// no bar when the duration is unknown (radio stream)
+			cyp-app[data-duration=unknown] &::after { display: none; }
 		}
 	}
 

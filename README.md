@@ -13,13 +13,13 @@ CYP is a web-based frontend for [MPD](https://www.musicpd.org/), the Music Playe
   - Browse the library by artists/albums/directories
   - Display album art via native MPD calls (no need to access the library; requires MPD >= 0.21)
   - App sync: pulls new audio files from the phone/car app, with progress bar, speed and time left
-  - ALSA equaliser (10 bands, preamp, balance, presets) and a real-time spectrum analyser
+  - ALSA equaliser (10 bands, preamp, balance, presets) and a real-time spectrum analyser (one fixed hi-fi style display, no options; computed in the page without Web Audio, so it starts by itself with no tap or click)
   - Dark/Light themes
 
 
 ## Development
 
-The page (`app/js`) and the server (`index.ts`, `fetcher.ts`, shared types in `api.ts`) are TypeScript. `make` type-checks both and rebuilds the files that are committed as JavaScript: `app/cyp.js`, `app/cyp.css` and the compiled server files (`index.js`, `fetcher.js`, `eq.js`, `eq-math.js`, `spectrum.js`, `spectrum-math.js`, `spectrum-frame.js`, `guard.js`, `fs-safe.js`, `loop-guard.js`). `npm test` runs the unit tests (sync ETA, equaliser, spectrum maths, request guards, atomic writes) with plain node. Run it after changing any source, then commit the built files too, so `node .` keeps working without a build step.
+The page (`app/js`) and the server (`index.ts`, `fetcher.ts`, shared types in `api.ts`) are TypeScript. `make` type-checks both and rebuilds the files that are committed as JavaScript: `app/cyp.js`, `app/cyp.css` and the compiled server files (`index.js`, `fetcher.js`, `eq.js`, `eq-math.js`, `spectrum.js`, `spectrum-frame.js`, `spectrum-pcm.js`, `guard.js`, `fs-safe.js`, `loop-guard.js`, `transfer.js`). `npm test` runs the unit tests (sync ETA, equaliser, spectrum audio chunks, request guards, atomic writes) with plain node. Run it after changing any source, then commit the built files too, so `node .` keeps working without a build step.
 
 ## Installation
 
@@ -126,7 +126,22 @@ The target folder: a **new installation** (no `fetch.json` yet, or one without a
 
 While a sync runs, the settings page shows a progress bar (bytes copied of bytes to copy, and files done of total), the current speed (averaged over the last 15 seconds) and the time left ("about 3 min left"). The totals come from the sizes in the device app's file list, summed before the copy starts (`bytesTotal` of `GET /fetch/status`). If a file has no size in that list (`bytesUnknown`), the bar is indeterminate and no percentage or time is shown. The bar stays after the end in the colour of the outcome (done, stopped, failed).
 
-Endpoints: `GET /fetch/settings`, `POST /fetch/settings` (JSON: `enabled`, `url`, `key`, `dir`, `intervalMinutes`, `rsgain`), `POST /fetch/run`. Automatic runs check every minute and sync when the interval has passed.
+Endpoints: `GET /fetch/settings`, `POST /fetch/settings` (JSON: `enabled`, `url`, `key`, `dir`, `intervalMinutes`, `rsgain`, `maxStreams`), `POST /fetch/run`. Automatic runs check every minute and sync when the interval has passed.
+
+#### Fast sync (transfer.ts)
+
+The copy uses several connections at once and keeps them open (HTTP keep-alive):
+
+- **Probe first.** For a big plan (more than 200 MB or more than 50 files) cyp measures the link with `GET /api/probe?mb=N` (random bytes, no disk) with 1, 2, 4 and 8 streams for 2 s each, and writes 32 MB into the target folder to see how fast it takes writes. The smaller of the two is the ceiling, shown as "Link ... (network)" or "(disk)". A device without `/api/probe` is simply not probed.
+- **1 to 8 streams.** A controller checks the speed every 3 s: one more stream is tried while it pays off (and every 60 s), errors and "503 busy" halve the number, and a stream that makes things slower is taken away. The server can set the limit with the `X-Max-Streams` header; without that header cyp assumes an old device and uses at most 4 (starting with 2). The setting **Max streams** (empty = automatic) sets an upper limit of your own, 1 to 8.
+- **Small files** are copied in parallel, one stream each. **Files above 32 MiB** are split into Range segments (8 to 64 MiB) that are written into one preallocated `.part` file; when the device does not send `Accept-Ranges` and a strong `ETag`, the file is copied as one stream like before.
+- **Resume.** An interrupted big file keeps its `.part` and a `<name>.part.ranges.json` next to it (the done ranges, saved every 32 MiB or 5 s after a flush to disk); the next run asks only for the missing parts, with `If-Range` so that a changed file starts again from zero. A `.part` without a valid range file, and any `.part` older than 7 days, is removed at the start of a run. Small files start again.
+- **Verification.** The size is always checked; when the file list has a `sha256` for a file, the copy is checked against it (on the fly for one-stream files, after the last segment for big files).
+- **Old devices keep working:** no ranges, probe, keep-alive or `X-Max-Streams` means one plain GET per file with at most 4 in parallel.
+
+`GET /fetch/status` has these fields besides the old ones: `phase` (`idle`, `listing`, `probing`, `copying`, `tagging`, `updating`), `streams`, `streamsMax`, `ceilingBytesPerSecond` (the probe, raised by any better 3 s window; `null` = not measured), `limit` (`network`, `disk` or empty), `currentFiles`, `bytesPerSecond` and `etaSeconds` (speed as an exponentially weighted average over 15 s, from the server), `resumedBytes`. The page still computes its own 15 s speed from `bytesDone`.
+
+To sync directly from the HA add-on instead of the box (same protocol), enter the add-on's address (for example `http://192.168.8.233:8100`) and its token as Device address and Key.
 
 `rsgain` needs the [rsgain](https://github.com/complexlogic/rsgain) command-line tool, and `mpc` must be installed. With auto gain on, cyp runs `rsgain easy <folder>` on the whole synced folder after each sync that added files. Check that your rsgain version skips files that already have ReplayGain tags; otherwise a large folder takes a long time on every sync.
 
@@ -178,9 +193,14 @@ Notes: alsaequal has no preamp, so the preamp here is a dB shift of all ten band
 
 ## Spectrum analyser
 
-A strip with 32 log-spaced bands (20 Hz to 20 kHz) as LED-style segmented bars with peak-hold markers sits under the player; tap it to switch between a compact and a large view. It hides itself when it is not set up.
+A strip under the player shows the spectrum of what MPD plays, like an old hi-fi analyser. It is one fixed display with **no options** (nothing to set on the EQ page, nothing saved on the server or in the browser): log-scale 1/3-octave bands from 20 Hz to 16 kHz (29 bands, the lowest centred on 20.6 Hz), flat weighting (none), smoothing 0.7, a level range of -85 to -25 dB, LED-segmented bars with a classic green, yellow and red gradient, peak markers that hold 500 ms and then fall, no mirror, no radial view. A row of frequency labels (20, 50, 100, 200, 500, 1k, 2k, 5k, 10k Hz) runs along the bottom of the strip, each centred under the band that contains that frequency; the row takes 14 px off the bars, the strip stays 96 px high. All of these numbers are constants in one file, `app/js/spectrum-preset.ts`; change them there and run `make`. The strip hides itself when it is not set up.
 
-All the work happens on the server, so every client shows the same picture and the page does no analysis: the server reads the audio, runs a 2048-point FFT (Hann window, a new frame every 40 ms = 25 frames per second at most; `SPECTRUM_FFT=1024` halves the cost and the resolution of the low bands for a very slow machine), maps it to the 32 bands, applies automatic gain (AGC, so quiet and loud tracks both use the full height), bar fall-off, peak hold and the visual delay, and sends ready-to-draw frames (per band: lit segments and peak segment, plus a time stamp, 72 bytes) over the WebSocket `/spectrum` (same one-time ticket as the MPD connection). The page only paints them. The FIFO is only read and the FFT only runs while a page shows the strip, the tab is visible and audio is playing.
+The strip is computed and drawn by the page itself, in plain JavaScript, **without Web Audio** (a browser keeps an `AudioContext` suspended until the user has tapped the page; nothing here uses one, so no tap, click or key press is needed). CYP plays through MPD on the server, so the browser has no audio of its own. The server therefore forwards the audio it reads from MPD's fifo output over the WebSocket `/spectrum` (the same one-time ticket as the MPD connection) as small binary chunks (mono, 16 bit, 44100 Hz, 40 ms each: 3540 bytes, 25 a second, **88.5 kB/s = 0.71 Mbit/s** per page that watches). The page gives every chunk a start time on its own clock (`performance.now()`), 60 ms after it arrived for the first chunk and back to back after that (a fixed jitter buffer that absorbs network jitter), and every drawn frame (30 a second, `requestAnimationFrame`) it takes the audio whose time has come into a ring of the latest 4096 samples and does what a Web Audio `AnalyserNode` does: Blackman window, 4096-point radix-2 FFT, magnitude divided by 4096, smoothing over time with constant 0.7 per frame, dB, then the band table, LED bars and peak markers of the preset (`app/js/spectrum-dsp.ts`, `app/js/spectrum-bars.ts`). The server does no FFT, it only converts bytes. The picture is about 60 ms plus half the analyser window (about 45 ms) behind the FIFO.
+
+- No tap, click or key press is needed and no browser flag: the strip starts as soon as the page is on screen and audio arrives.
+- While the tab is hidden or the strip is hidden, the page tells the server it wants nothing, the server closes the FIFO (when no other page wants audio), the page stops drawing and forgets the audio. When playback stops, the drawing loop goes to sleep as soon as every bar and peak marker is down (about a second) and the next chunk wakes it. A lost connection is re-opened every 5 seconds.
+- The server only reads the FIFO while some page shows the strip and the tab is visible. Nothing is sent while a page is hidden.
+- The page needs a browser with a 2D canvas and `requestAnimationFrame` (`ResizeObserver` is used when present); without a canvas there is no strip. The cost is one 4096-point FFT per drawn frame and the drawing of 27 LED bars, and nothing at all while hidden or silent.
 
 The audio comes from an MPD `fifo` output, which gets the same audio as the sound card, paced by playback. Add to `mpd.conf` and restart MPD:
 
@@ -195,9 +215,9 @@ audio_output {
 
 Do not put the FIFO in `/tmp`: with systemd `PrivateTmp` MPD and cyp do not share it, and any local user could create the path first. `/run/mpd/` is created by the Debian MPD package and is writable by MPD; cyp needs read access to the FIFO. `SPECTRUM_FIFO` changes the path the server reads (it must be the same as in `mpd.conf`). The format must stay `44100:16:2`. If cyp runs in Docker, share that path with the container. Without the fifo output the strip stays hidden and the EQ page shows this snippet.
 
-**Switching the analyser off.** On a very slow machine tick "Show spectrum analyser" off on the EQ page (saved as `enabled` in `spectrum.json`, also `POST /spectrum/settings` with `{"enabled": false}`). The server then does no spectrum work at all: the FIFO is not opened, no analysis, delay line or JIT warm-up runs, every `/spectrum` WebSocket is closed (reason "Spectrum analyser is disabled") and new ones are answered 503. Every page hides the strip and the other spectrum controls and opens no WebSocket; it only checks `GET /spectrum/settings` every 4 seconds, so ticking the box on again shows the strip on all pages within a few seconds (at once on the page that changed it). `SPECTRUM_ENABLED=0` (or `false`, `off`, `no`) in the environment forces the analyser off at start; it can be switched on again from the page. A page that cannot read the setting behaves as before.
+## Licenses
 
-Settings (on the EQ page, saved in `spectrum.json`, also `GET`/`POST /spectrum/settings`): segments, AGC on/off and release time, peak hold time, peak fall speed, bar fall speed and a visual delay of 0 to 500 ms. MPD feeds the fifo slightly ahead of the sound card (by the buffer of the ALSA output), so a small positive visual delay usually aligns the picture best; try 100 to 300 ms. The delay can only hold the picture back: values from -200 to 0 are accepted but act like 0, because the analyser cannot show audio that has not been read yet. The best value depends on your sound card and was not measured here.
+CYP's own code is under the ISC license (`package.json`, `LICENSE.txt`). The spectrum analyser (FFT, bands, LED bars) is CYP's own code, written from public standards (the Web Audio API specification, the equal-tempered scale); see `NOTICE`.
 
 ## Security of the web interface
 

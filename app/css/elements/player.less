@@ -50,6 +50,11 @@ cyp-player {
 		}
 	}
 
+	// unknown duration (radio stream): no slider and no total time, only the elapsed time
+	&[data-duration=unknown] .timeline {
+		x-range, .duration { display: none; }
+	}
+
 	.controls {
 		width: 220px;
 		min-width: 0;

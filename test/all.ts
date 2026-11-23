@@ -1,0 +1,16 @@
+import "./spectrum-pcm.test.js";
+import "./spectrum-dsp.test.js";
+import "./spectrum-bars.test.js";
+import "./eta.test.js";
+import "./eq-math.test.js";
+import "./eq-server.test.js";
+import "./eq-http.test.js";
+import "./guard.test.js";
+import "./fs-safe.test.js";
+import "./loop-guard.test.js";
+import "./fetch-folder.test.js";
+import "./spectrum-ws.test.js";
+import "./controller.test.js";
+import "./transfer.test.js";
+import "./fetch-sync.test.js";
+import "./progress.test.js";

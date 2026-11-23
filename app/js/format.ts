@@ -1,4 +1,5 @@
 import type { SongData } from "./parser.js";
+import { parseDuration } from "./progress.js";
 
 
 export const SEPARATOR = " · ";
@@ -22,7 +23,8 @@ export function subtitle(data: SongData, options: { duration?: boolean } = { dur
 	}
 
 	if (data.Album) { tokens.push(data.Album); }
-	if (options.duration && data.duration) { tokens.push(time(Number(data.duration))); }
+	const duration = parseDuration(data.duration); // a radio stream has none
+	if (options.duration && duration) { tokens.push(time(duration)); }
 
 	return tokens.join(SEPARATOR);
 }

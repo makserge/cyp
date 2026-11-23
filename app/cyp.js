@@ -256,111 +256,70 @@
       var __toCommonJS = (mod) => __copyProps2(__defProp2({}, "__esModule", { value: true }), mod);
       var spectrum_frame_exports = {};
       __export(spectrum_frame_exports, {
-        BANDS: () => BANDS2,
-        FRAME_HEADER: () => FRAME_HEADER,
-        FRAME_MAGIC: () => FRAME_MAGIC,
-        FRAME_VERSION: () => FRAME_VERSION,
-        SPECTRUM_LIMITS: () => SPECTRUM_LIMITS2,
-        decodeFrame: () => decodeFrame2,
-        defaultSpectrumSettings: () => defaultSpectrumSettings,
-        enabledFromEnv: () => enabledFromEnv,
-        encodeFrame: () => encodeFrame,
+        PCM_HEADER: () => PCM_HEADER,
+        PCM_MAGIC: () => PCM_MAGIC,
+        PCM_VERSION: () => PCM_VERSION,
+        decodePcm: () => decodePcm2,
+        encodePcm: () => encodePcm,
         isSpectrumState: () => isSpectrumState2,
-        spectrumGate: () => spectrumGate,
-        validateSpectrum: () => validateSpectrum
+        parseVisible: () => parseVisible
       });
       module.exports = __toCommonJS(spectrum_frame_exports);
-      var BANDS2 = 32;
-      var FRAME_MAGIC = 83;
-      var FRAME_VERSION = 1;
-      var FRAME_HEADER = 8;
-      function defaultSpectrumSettings() {
-        return { enabled: true, segments: 16, agc: true, agcReleaseMs: 4e3, peakHoldMs: 800, peakFallPerSec: 0.8, barFallPerSec: 4, offsetMs: 0 };
-      }
-      var SPECTRUM_LIMITS2 = {
-        enabled: [0, 1],
-        segments: [4, 48],
-        agc: [0, 1],
-        agcReleaseMs: [500, 3e4],
-        peakHoldMs: [0, 3e3],
-        peakFallPerSec: [0.1, 5],
-        barFallPerSec: [0.5, 20],
-        offsetMs: [-200, 500]
-      };
-      function validateSpectrum(input, base = defaultSpectrumSettings()) {
-        if (typeof input != "object" || input === null || Array.isArray(input)) {
-          throw new Error("the settings must be an object");
-        }
-        const data = input;
-        const result = __spreadValues({}, base);
-        for (const key of Object.keys(data)) {
-          if (!(key in SPECTRUM_LIMITS2)) {
-            throw new Error(`unknown setting: ${key.slice(0, 40)}`);
-          }
-          const value = data[key];
-          if (key == "agc" || key == "enabled") {
-            if (typeof value != "boolean") {
-              throw new Error(`${key} must be true or false`);
-            }
-            result[key] = value;
-            continue;
-          }
-          const [min, max] = SPECTRUM_LIMITS2[key];
-          if (typeof value != "number" || !Number.isFinite(value)) {
-            throw new Error(`${key} must be a number`);
-          }
-          if (value < min || value > max) {
-            throw new Error(`${key} must be between ${min} and ${max}`);
-          }
-          result[key] = key == "segments" || key.endsWith("Ms") ? Math.round(value) : value;
-        }
-        return result;
-      }
-      function enabledFromEnv(value, saved) {
-        if (value !== void 0 && ["0", "false", "off", "no"].includes(value.trim().toLowerCase())) {
-          return false;
-        }
-        return saved;
-      }
-      function spectrumGate(enabled, connectedClients, visibleClients) {
-        return { accept: enabled, read: enabled && visibleClients > 0, warmUp: enabled && connectedClients > 0 };
-      }
-      function encodeFrame(frame) {
-        const bands = frame.heights.length;
-        const out = new Uint8Array(FRAME_HEADER + bands * 2);
+      var PCM_MAGIC = 80;
+      var PCM_VERSION = 1;
+      var PCM_HEADER = 12;
+      function encodePcm(frame) {
+        var _a;
+        const out = new Uint8Array(PCM_HEADER + frame.samples.length * 2);
         const view = new DataView(out.buffer);
-        out[0] = FRAME_MAGIC;
-        out[1] = FRAME_VERSION;
-        out[2] = bands;
-        out[3] = frame.segments;
-        view.setUint32(4, Math.floor(frame.time) >>> 0);
-        out.set(frame.heights, FRAME_HEADER);
-        out.set(frame.peaks, FRAME_HEADER + bands);
+        out[0] = PCM_MAGIC;
+        out[1] = PCM_VERSION;
+        out[2] = frame.channels;
+        view.setUint32(4, frame.rate >>> 0);
+        view.setUint32(8, frame.seq >>> 0);
+        for (let i = 0; i < frame.samples.length; i++) {
+          view.setInt16(PCM_HEADER + i * 2, (_a = frame.samples[i]) != null ? _a : 0, true);
+        }
         return out;
       }
-      function decodeFrame2(buffer) {
-        var _a, _b;
-        if (buffer.byteLength < FRAME_HEADER) {
+      function decodePcm2(buffer) {
+        var _a;
+        if (buffer.byteLength < PCM_HEADER) {
           return null;
         }
         const bytes = new Uint8Array(buffer);
+        if (bytes[0] != PCM_MAGIC || bytes[1] != PCM_VERSION) {
+          return null;
+        }
+        const channels = (_a = bytes[2]) != null ? _a : 0;
+        const payload = buffer.byteLength - PCM_HEADER;
+        if (channels != 1 && channels != 2 || payload % (2 * channels) != 0) {
+          return null;
+        }
         const view = new DataView(buffer);
-        if (bytes[0] != FRAME_MAGIC || bytes[1] != FRAME_VERSION) {
+        const rate = view.getUint32(4);
+        if (rate < 8e3 || rate > 96e3) {
           return null;
         }
-        const bands = (_a = bytes[2]) != null ? _a : 0;
-        if (bands == 0 || buffer.byteLength != FRAME_HEADER + bands * 2) {
-          return null;
+        const samples2 = new Int16Array(payload / 2);
+        for (let i = 0; i < samples2.length; i++) {
+          samples2[i] = view.getInt16(PCM_HEADER + i * 2, true);
         }
-        return {
-          time: view.getUint32(4),
-          segments: (_b = bytes[3]) != null ? _b : 0,
-          heights: bytes.slice(FRAME_HEADER, FRAME_HEADER + bands),
-          peaks: bytes.slice(FRAME_HEADER + bands)
-        };
+        return { channels, rate, seq: view.getUint32(8), samples: samples2 };
       }
       function isSpectrumState2(data) {
-        return typeof data == "object" && data !== null && "type" in data && data.type == "state" && "available" in data && typeof data.available == "boolean" && "playing" in data && typeof data.playing == "boolean" && "settings" in data && typeof data.settings == "object";
+        return typeof data == "object" && data !== null && "type" in data && data.type == "state" && "available" in data && typeof data.available == "boolean" && "playing" in data && typeof data.playing == "boolean";
+      }
+      function parseVisible(text2) {
+        try {
+          const data = JSON.parse(text2);
+          if (typeof data != "object" || data === null || !("visible" in data) || typeof data.visible != "boolean") {
+            return null;
+          }
+          return { visible: data.visible };
+        } catch (e) {
+          return null;
+        }
       }
     }
   });
@@ -1113,6 +1072,7 @@
   var shuttingDown = false;
   function beginShutdown() {
     shuttingDown = true;
+    window.dispatchEvent(new CustomEvent("cyp-shutdown"));
   }
 
   // app/js/elements/app.ts
@@ -1179,11 +1139,16 @@
       this.dispatchEvent(new CustomEvent("idle-change", { detail: changed }));
     }
     async onClose(_e) {
+      this.dispatchEvent(new CustomEvent("mpd-close"));
       if (isShuttingDown()) {
         return;
       }
       await sleep(3e3);
-      this.connect();
+      const old = this._mpd;
+      await this.connect();
+      if (this._mpd && this._mpd !== old) {
+        this.onChange(["player", "options", "mixer", "playlist"]);
+      }
     }
     async connect() {
       const attempts = 3;
@@ -1369,6 +1334,77 @@
     return promise;
   }
 
+  // app/js/progress.ts
+  function isKnownDuration(duration) {
+    return typeof duration == "number" && Number.isFinite(duration) && duration > 0;
+  }
+  function parseDuration(raw) {
+    if (raw === void 0 || raw === null || raw === "") {
+      return 0;
+    }
+    const duration = Number(raw);
+    return isKnownDuration(duration) ? duration : 0;
+  }
+  function safeElapsed(elapsed) {
+    const value = Number(elapsed);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  }
+  function elapsedNow(base, baseAt, now, playing, hasSong) {
+    if (!hasSong) {
+      return 0;
+    }
+    return safeElapsed(safeElapsed(base) + (playing ? Math.max(0, now - baseAt) / 1e3 : 0));
+  }
+  function progressFraction(elapsed, duration) {
+    if (!isKnownDuration(duration)) {
+      return 0;
+    }
+    return Math.min(1, safeElapsed(elapsed) / duration);
+  }
+  function showTimeline(duration, hasSong) {
+    return hasSong && isKnownDuration(duration);
+  }
+  function seekTarget(position, duration) {
+    if (!isKnownDuration(duration)) {
+      return null;
+    }
+    const value = Number(position);
+    if (!Number.isFinite(value)) {
+      return null;
+    }
+    return Math.min(duration, Math.max(0, value));
+  }
+  function shouldTick(state, shuttingDown2) {
+    return state == "play" && !shuttingDown2;
+  }
+  var Ticker = class {
+    constructor(cb, period, timers) {
+      this.cb = cb;
+      this.period = period;
+      this.timers = timers;
+      this.handle = null;
+      this.active = false;
+    }
+    get running() {
+      return this.active;
+    }
+    start() {
+      if (this.active) {
+        return;
+      }
+      this.active = true;
+      this.handle = this.timers.set(this.cb, this.period);
+    }
+    stop() {
+      if (!this.active) {
+        return;
+      }
+      this.active = false;
+      this.timers.clear(this.handle);
+      this.handle = null;
+    }
+  };
+
   // app/js/format.ts
   var SEPARATOR = " \xB7 ";
   function time(sec) {
@@ -1390,8 +1426,9 @@
     if (data.Album) {
       tokens.push(data.Album);
     }
-    if (options.duration && data.duration) {
-      tokens.push(time(Number(data.duration)));
+    const duration = parseDuration(data.duration);
+    if (options.duration && duration) {
+      tokens.push(time(duration));
     }
     return tokens.join(SEPARATOR);
   }
@@ -1436,6 +1473,11 @@
         volume: 0
       };
       this.toggleVolume = 0;
+      // runs only while MPD plays: stopped by pause, stop, a closed connection and the system shutdown
+      this.ticker = new Ticker(() => this.updateElapsed(), ELAPSED_PERIOD, {
+        set: (cb, ms) => window.setInterval(cb, ms),
+        clear: (handle) => window.clearInterval(handle)
+      });
       this.DOM = lookUpDOM(this);
     }
     onAppLoad() {
@@ -1443,7 +1485,26 @@
       this.updateStatus();
       this.updateCurrent();
       this.app.addEventListener("idle-change", (e) => this.onIdle(e.detail));
-      setInterval(() => this.updateElapsed(), ELAPSED_PERIOD);
+      this.app.addEventListener("mpd-close", () => this.halt());
+      window.addEventListener("cyp-shutdown", () => this.halt());
+    }
+    // Shutdown or lost connection: the track does not go on, so stop the timer and reset the progress display
+    halt() {
+      const { current: current2 } = this;
+      this.ticker.stop();
+      this.dataset["state"] = "stop";
+      current2.elapsed = 0;
+      current2.at = performance.now();
+      this.updateElapsed();
+    }
+    // the timer runs only while playing
+    syncTicker() {
+      if (shouldTick(this.dataset["state"], shuttingDown)) {
+        this.ticker.start();
+      } else {
+        this.ticker.stop();
+      }
+      this.updateElapsed();
     }
     onIdle(changed) {
       const hasOptions = changed.includes("options");
@@ -1459,10 +1520,11 @@
     async updateStatus() {
       const { current: current2, mpd } = this;
       const data = await mpd.status();
-      this.updateFlags(data);
-      this.updateVolume(data);
       current2.elapsed = Number(data.elapsed || 0);
       current2.at = performance.now();
+      this.updateFlags(data);
+      this.updateVolume(data);
+      this.syncTicker();
     }
     async updateCurrent() {
       const { current: current2, mpd, DOM } = this;
@@ -1470,23 +1532,12 @@
       if (data.file) {
         DOM.title.textContent = data.Title || data.Name || fileName(data.file);
         DOM.subtitle.textContent = subtitle(data, { duration: false });
-        const duration = Number(data.duration);
-        if (duration) {
-          DOM.duration.textContent = time(duration);
-          DOM.progress.max = String(duration);
-          DOM.progress.disabled = false;
-        } else {
-          DOM.duration.textContent = "";
-          DOM.progress.max = "0";
-          DOM.progress.disabled = true;
-        }
+        this.setDuration(parseDuration(data.duration), true);
       } else {
         DOM.title.textContent = "";
         DOM.subtitle.textContent = "";
-        DOM.duration.textContent = "";
-        DOM.progress.max = "0";
         DOM.progress.value = "0";
-        DOM.progress.disabled = true;
+        this.setDuration(0, false);
       }
       if (data.file != current2.song.file) {
         this.dispatchSongChange(data);
@@ -1496,6 +1547,7 @@
       const albumNew = data.Album;
       const albumOld = current2.song.Album;
       Object.assign(current2.song, data);
+      this.updateElapsed();
       if (artistNew != artistOld || albumNew != albumOld) {
         clear(DOM.art);
         const src = await get(mpd, artistNew, data.Album || "", data.file);
@@ -1506,18 +1558,25 @@
         }
       }
     }
+    // The duration of the current song, 0 when unknown (a radio stream): then the slider and the bar in the queue are hidden
+    setDuration(duration, hasSong) {
+      const { DOM } = this;
+      const known = showTimeline(duration, hasSong);
+      DOM.duration.textContent = known ? time(duration) : "";
+      DOM.progress.max = String(known ? duration : 0);
+      DOM.progress.disabled = !known;
+      DOM.progress.hidden = !known;
+      this.dataset["duration"] = known ? "known" : "unknown";
+      this.app.dataset["duration"] = this.dataset["duration"];
+    }
     updateElapsed() {
       const { current: current2, DOM } = this;
-      let elapsed = 0;
-      if (current2.song.file) {
-        elapsed = current2.elapsed;
-        if (this.dataset["state"] == "play") {
-          elapsed += (performance.now() - current2.at) / 1e3;
-        }
-      }
+      const hasSong = !!current2.song.file;
+      const elapsed = elapsedNow(current2.elapsed, current2.at, performance.now(), this.dataset["state"] == "play", hasSong);
+      const fraction = progressFraction(elapsed, Number(DOM.progress.max));
       DOM.progress.value = String(elapsed);
       DOM.elapsed.textContent = time(elapsed);
-      this.app.style.setProperty("--progress", String(elapsed / Number(DOM.progress.max)));
+      this.app.style.setProperty("--progress", String(fraction));
     }
     updateFlags(data) {
       var _a;
@@ -1569,7 +1628,10 @@
         mpd.command(`repeat ${isRepeat ? "0" : "1"}`);
       });
       DOM.progress.addEventListener("input", (_) => {
-        const elapsed = DOM.progress.valueAsNumber;
+        const elapsed = seekTarget(DOM.progress.valueAsNumber, Number(DOM.progress.max));
+        if (elapsed === null) {
+          return;
+        }
         current2.elapsed = elapsed;
         current2.at = performance.now();
         mpd.command(`seekcur ${elapsed}`);
@@ -1963,20 +2025,18 @@
 
   // app/js/elements/equaliser.ts
   var import_eq_math = __toESM(require_eq_math());
-  var import_spectrum_frame2 = __toESM(require_spectrum_frame());
 
   // app/js/spectrum-client.ts
   var import_spectrum_frame = __toESM(require_spectrum_frame());
   var RECONNECT_MS = 5e3;
-  var DISABLED_POLL_MS = 4e3;
   var ws = null;
   var started = false;
-  var wantsFrames = false;
+  var wantsAudio = false;
   var current = null;
   var timer = null;
   var connecting = false;
   var stateListeners = [];
-  var frameListeners = [];
+  var pcmListeners = [];
   function url(ticket) {
     const u = new URL("spectrum", location.href);
     u.protocol = u.protocol == "https:" ? "wss" : "ws";
@@ -1987,7 +2047,7 @@
   }
   function sendVisible() {
     if (ws && ws.readyState == WebSocket.OPEN) {
-      ws.send(JSON.stringify({ visible: wantsFrames }));
+      ws.send(JSON.stringify({ visible: wantsAudio }));
     }
   }
   function later(ms) {
@@ -2003,36 +2063,12 @@
     current = state;
     stateListeners.forEach((l) => l(state));
   }
-  async function switchedOff() {
-    try {
-      const response = await fetch("spectrum/settings", { cache: "no-store" });
-      const data = await response.json();
-      if (typeof data != "object" || data === null || !("ok" in data) || data.ok !== true || !("view" in data)) {
-        return false;
-      }
-      const view = data.view;
-      if (!view.settings || view.settings.enabled !== false) {
-        return false;
-      }
-      const wasOff = current !== null && current.settings.enabled === false;
-      if (!wasOff) {
-        publish({ type: "state", available: false, playing: false, message: "", settings: view.settings });
-      }
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
   async function connect() {
     if (connecting || ws && ws.readyState <= WebSocket.OPEN) {
       return;
     }
     connecting = true;
     try {
-      if (await switchedOff()) {
-        later(DISABLED_POLL_MS);
-        return;
-      }
       const response = await fetch("ticket", { method: "POST", headers: { "Content-Type": "application/json" } });
       const data = await response.json();
       if (typeof data != "object" || data === null || !("ticket" in data) || typeof data.ticket != "string") {
@@ -2051,9 +2087,9 @@
             publish(message);
           }
         } else if (e.data instanceof ArrayBuffer) {
-          const frame = (0, import_spectrum_frame.decodeFrame)(e.data);
-          if (frame) {
-            frameListeners.forEach((l) => l(frame));
+          const pcm = (0, import_spectrum_frame.decodePcm)(e.data);
+          if (pcm) {
+            pcmListeners.forEach((l) => l(pcm));
           }
         }
       });
@@ -2069,17 +2105,12 @@
       connecting = false;
     }
   }
-  function pokeSpectrum() {
-    if (started) {
-      later(0);
-    }
-  }
   function startSpectrum() {
     if (started) {
       return;
     }
     started = true;
-    connect();
+    void connect();
   }
   function onSpectrumState(listener) {
     stateListeners.push(listener);
@@ -2087,14 +2118,14 @@
       listener(current);
     }
   }
-  function onSpectrumFrame(listener) {
-    frameListeners.push(listener);
+  function onSpectrumPcm(listener) {
+    pcmListeners.push(listener);
   }
-  function wantSpectrumFrames(wanted) {
-    if (wanted == wantsFrames) {
+  function wantSpectrumAudio(wanted) {
+    if (wanted == wantsAudio) {
       return;
     }
-    wantsFrames = wanted;
+    wantsAudio = wanted;
     sendVisible();
   }
 
@@ -2144,16 +2175,12 @@
       this.pointerDown = false;
       // a slider is held: the server's answer must not move it
       this.waiting = null;
-      // the newest answer that came while a slider was held
-      this.spectrumControls = {};
-      this.spectrumSliders = {};
-      this.spectrumTimer = null;
-      this.spectrumPending = {};
     }
+    // the newest answer that came while a slider was held
     connectedCallback() {
       super.connectedCallback();
       this.buildEq();
-      this.buildSpectrum();
+      query(this, ".spectrum-hint pre", HTMLElement).textContent = FIFO_HINT;
       this.addEventListener("pointerdown", (e) => {
         if (e.target instanceof HTMLInputElement && e.target.type == "range") {
           this.pointerDown = true;
@@ -2177,8 +2204,7 @@
       this.loadEq();
       startSpectrum();
       onSpectrumState((state) => {
-        this.showSpectrumSettings(state.settings);
-        this.showSpectrumHint(state.available, state.message, state.settings.enabled !== false);
+        this.showSpectrumHint(state.available, state.message);
       });
     }
     onComponentChange(_c, isThis) {
@@ -2332,259 +2358,814 @@
         this.message.className = "eq-message";
       }
     }
-    // --- spectrum analyser settings ---
-    buildSpectrum() {
-      const num = (name, format, scale = 1) => {
-        const input = query(this, `[name=sp-${name}]`, HTMLInputElement);
-        const key = name;
-        this.spectrumControls[name] = input;
-        this.spectrumSliders[name] = slider2(
-          input,
-          query(this, `.sp-${name}-value`, HTMLElement),
-          format,
-          (v) => this.queueSpectrum({ [key]: v * scale })
-        );
-      };
-      num("peakHoldMs", (v) => `${v} ms`);
-      num("peakFallPerSec", (v) => `${v.toFixed(1)}/s`);
-      num("barFallPerSec", (v) => `${v.toFixed(1)}/s`);
-      num("agcReleaseMs", (v) => `${(v / 1e3).toFixed(1)} s`);
-      num("offsetMs", (v) => `${v} ms`);
-      const segments = query(this, "[name=sp-segments]", HTMLSelectElement);
-      segments.addEventListener("change", () => this.queueSpectrum({ segments: Number(segments.value) }));
-      this.spectrumControls["segments"] = segments;
-      const enabled = query(this, "[name=sp-enabled]", HTMLInputElement);
-      enabled.addEventListener("change", () => {
-        this.greySpectrum(enabled.checked);
-        this.queueSpectrum({ enabled: enabled.checked });
-      });
-      this.spectrumEnabled = enabled;
-      const agc = query(this, "[name=sp-agc]", HTMLInputElement);
-      agc.addEventListener("change", () => this.queueSpectrum({ agc: agc.checked }));
-      this.spectrumControls["agc"] = agc;
-      for (const [name, input] of Object.entries(this.spectrumControls)) {
-        const limits = import_spectrum_frame2.SPECTRUM_LIMITS[name];
-        if (input instanceof HTMLInputElement && input.type == "range" && limits) {
-          input.min = String(limits[0]);
-          input.max = String(limits[1]);
-        }
-      }
-      query(this, ".spectrum-hint pre", HTMLElement).textContent = FIFO_HINT;
-    }
-    queueSpectrum(change) {
-      Object.assign(this.spectrumPending, change);
-      if (this.spectrumTimer !== null) {
-        clearTimeout(this.spectrumTimer);
-      }
-      this.spectrumTimer = window.setTimeout(async () => {
-        const body = this.spectrumPending;
-        this.spectrumPending = {};
-        this.spectrumTimer = null;
-        try {
-          const result = await postJson("/spectrum/settings", body);
-          if (!result.ok) {
-            alert(`Not saved: ${result.error}`);
-          }
-          if ("enabled" in body) {
-            pokeSpectrum();
-          }
-        } catch (e) {
-          alert(`Not saved: ${e}`);
-        }
-      }, SEND_DELAY_MS);
-    }
-    // The server pushes its settings over the WebSocket, so all pages agree
-    showSpectrumSettings(s) {
-      if (this.spectrumTimer !== null) {
-        return;
-      }
-      for (const [name, slider3] of Object.entries(this.spectrumSliders)) {
-        slider3.set(Number(s[name]));
-      }
-      const segments = this.spectrumControls["segments"];
-      if (segments instanceof HTMLSelectElement) {
-        segments.value = String(s.segments);
-      }
-      const agc = this.spectrumControls["agc"];
-      if (agc instanceof HTMLInputElement) {
-        agc.checked = s.agc;
-      }
-      this.spectrumEnabled.checked = s.enabled !== false;
-      this.greySpectrum(s.enabled !== false);
-    }
-    // the other spectrum controls make no sense while the analyser is off
-    greySpectrum(enabled) {
-      for (const input of Object.values(this.spectrumControls)) {
-        input.disabled = !enabled;
-      }
-      query(this, ".sp-options", HTMLElement).classList.toggle("sp-off", !enabled);
-    }
-    showSpectrumHint(available, message, enabled) {
-      const hint = query(this, ".spectrum-hint", HTMLElement);
-      hint.hidden = available || !enabled;
+    // --- spectrum analyser: no settings, only the hint how to set up MPD when the FIFO is missing ---
+    showSpectrumHint(available, message) {
+      query(this, ".spectrum-block", HTMLElement).hidden = available;
       query(this, ".spectrum-hint .spectrum-message", HTMLElement).textContent = message;
     }
   };
   customElements.define("cyp-eq", Equaliser);
 
-  // app/js/spectrum-layout.ts
-  var MIN_SEGMENT = 2;
-  function layoutSegments(area, segments, gap) {
-    const count = Math.max(1, Math.floor(segments));
-    const room = Math.max(0, area);
-    if (count * MIN_SEGMENT + (count - 1) * gap <= room) {
-      return { rows: count, gap, segHeight: (room - (count - 1) * gap) / count };
+  // app/js/spectrum-preset.ts
+  var HIFI_GRADIENT = {
+    colorStops: [
+      { color: "#ff3b30", pos: 0 },
+      { color: "#ff3b30", pos: 0.15 },
+      { color: "#ffcc00", pos: 0.15 },
+      { color: "#ffcc00", pos: 0.35 },
+      { color: "#34c759", pos: 0.35 },
+      { color: "#34c759", pos: 1 }
+    ]
+  };
+  var SPECTRUM_OPTIONS = {
+    bandMode: 6,
+    lowestHz: 20,
+    highestHz: 16e3,
+    smoothingTau: 0.7,
+    floorDb: -85,
+    ceilingDb: -25,
+    windowSize: 4096,
+    // 10.8 Hz per bin at 44.1 kHz: the lowest bands, 20 to 40 Hz, are narrower than 3 bins and overlap a little (8192 would double the cost)
+    frameRate: 30,
+    halfResolution: false,
+    barGapShare: 0.25,
+    peakHoldMs: 500
+  };
+
+  // app/js/spectrum-bars.ts
+  var GRID_ROOT_HZ = 8.17579892;
+  function bandsPerOctave(mode) {
+    if (mode === 6) {
+      return 3;
     }
-    if (count * MIN_SEGMENT <= room) {
-      return { rows: count, gap: 0, segHeight: room / count };
-    }
-    const rows = Math.max(1, Math.floor(room / MIN_SEGMENT));
-    return { rows, gap: 0, segHeight: room / rows };
+    throw new Error(`unsupported band mode ${mode}`);
   }
-  function mapLevel(level, segments, rows) {
-    if (level <= 0) {
-      return 0;
+  function roundNominal(x) {
+    if (x >= 1e4) {
+      return Math.round(x);
     }
-    if (rows >= segments) {
-      return Math.min(level, rows);
+    return Number(x.toPrecision(4));
+  }
+  function locate(f, spacing, lastBin) {
+    const bin = Math.min(Math.floor(f / spacing), lastBin);
+    const below = bin === 0 ? 1 : bin * spacing;
+    const above = (bin + 1) * spacing;
+    return { bin, ratio: Math.log2(f / below) / Math.log2(above / below) };
+  }
+  function buildBands(rate, size, minFreq, maxFreq, perOctave) {
+    const spacing = rate / size;
+    const lastBin = size / 2 - 1;
+    const half = 2 ** (1 / (2 * perOctave));
+    const bands = [];
+    for (let k = 0; ; k++) {
+      const centre = GRID_ROOT_HZ * 2 ** (k / perOctave);
+      if (centre > maxFreq) {
+        break;
+      }
+      const freq = roundNominal(centre);
+      if (freq < minFreq) {
+        continue;
+      }
+      bands.push({ freq, freqLo: roundNominal(centre / half), freqHi: roundNominal(centre * half), binLo: 0, ratioLo: 0, binHi: 0, ratioHi: 0 });
     }
-    return Math.min(rows, Math.max(1, Math.round(level * rows / segments)));
+    if (bands.length > 0) {
+      const first = bands[0];
+      const last = bands[bands.length - 1];
+      if (first.freqLo < minFreq) {
+        first.freqLo = minFreq;
+      }
+      if (last.freqHi > maxFreq) {
+        last.freqHi = maxFreq;
+      }
+    }
+    for (const band of bands) {
+      const lo = locate(band.freqLo, spacing, lastBin);
+      const hi = locate(band.freqHi, spacing, lastBin);
+      band.binLo = lo.bin;
+      band.ratioLo = lo.ratio;
+      band.binHi = hi.bin;
+      band.ratioHi = hi.ratio;
+    }
+    return bands;
+  }
+  function peakParams(fps, holdMs, gravity, nominalHeight) {
+    return { holdFrames: fps * holdMs / 1e3, fall: gravity * 1e3 / (fps * fps) / nominalHeight };
+  }
+  function edgeLevel(db, bin, ratio) {
+    const here = db[bin];
+    const v = bin < db.length - 1 ? here + (db[bin + 1] - here) * ratio : here;
+    return v !== v ? -Infinity : v;
+  }
+  var Bars = class {
+    // frames until the marker starts to fall (negative while falling)
+    constructor(bands) {
+      this.bands = bands;
+      this.value = new Float64Array(bands.length);
+      this.peak = new Float64Array(bands.length);
+      this.hold = new Float64Array(bands.length);
+    }
+    reset() {
+      this.value.fill(0);
+      this.peak.fill(0);
+      this.hold.fill(0);
+    }
+    // Peak marker height of band i (0 = none); for the drawing
+    peakAt(i) {
+      return this.peak[i];
+    }
+    // One frame: db = level of every FFT bin
+    update(db, minDb, maxDb, peaks) {
+      const bands = this.bands;
+      const range = maxDb - minDb;
+      for (let i = 0; i < bands.length; i++) {
+        const band = bands[i];
+        let level = edgeLevel(db, band.binLo, band.ratioLo);
+        const top = edgeLevel(db, band.binHi, band.ratioHi);
+        if (top > level) {
+          level = top;
+        }
+        for (let j = band.binLo + 1; j < band.binHi; j++) {
+          const inner = db[j];
+          if (inner > level) {
+            level = inner;
+          }
+        }
+        let v = (level - minDb) / range;
+        if (!(v > 0)) {
+          v = 0;
+        } else if (v > 1) {
+          v = 1;
+        }
+        this.value[i] = v;
+        let peak = this.peak[i];
+        let hold = this.hold[i];
+        if (peak > 0) {
+          hold -= 1;
+          if (hold < 0) {
+            peak += hold * peaks.fall;
+          }
+        }
+        if (v >= peak) {
+          peak = v;
+          hold = peaks.holdFrames;
+        }
+        this.peak[i] = peak;
+        this.hold[i] = hold;
+      }
+    }
+    // Nothing to draw: no bar and no peak marker
+    get idle() {
+      for (let i = 0; i < this.value.length; i++) {
+        if (this.value[i] > 0 || this.peak[i] > 0) {
+          return false;
+        }
+      }
+      return true;
+    }
+  };
+  var MAX_LEDS = 64;
+  var GAP_V_BASE = 6;
+  var MIN_GAP_H_SHARE = 0.125;
+  function layoutLeds(width, height, barCount, mode, pixelRatio, lowResHiDpi, barSpace) {
+    bandsPerOctave(mode);
+    const ratio = lowResHiDpi ? pixelRatio / 2 : pixelRatio;
+    const gapV = Math.min(GAP_V_BASE * ratio, Math.max(2, Math.trunc(height / 90 + 0.1)));
+    const full = height + gapV;
+    const ledCount = Math.max(1, Math.min(MAX_LEDS, Math.trunc(full / (2 * gapV))));
+    const ledHeight = full / ledCount - gapV;
+    const slot = width / barCount;
+    const wanted = barSpace > 0 && barSpace < 1 ? barSpace * slot : barSpace;
+    const gapH = Math.max(MIN_GAP_H_SHARE * slot, Math.min(slot - 1, wanted));
+    const barWidth = slot - gapH;
+    const posX = new Float64Array(barCount);
+    for (let i = 0; i < barCount; i++) {
+      posX[i] = i * slot + gapH / 2;
+    }
+    return { width, height, ledCount, ledHeight, gapV, slot, barWidth, posX, dash: [ledHeight, gapV] };
+  }
+  function barPixels(layout, level) {
+    const lit = Math.trunc(level * layout.ledCount);
+    return lit > 0 ? lit * (layout.ledHeight + layout.gapV) - layout.gapV : 0;
+  }
+  var NO_DASH = [];
+  function drawLeds(ctx, layout, bars, style) {
+    const bottom = layout.height;
+    ctx.clearRect(0, 0, layout.width, bottom);
+    ctx.fillStyle = style;
+    ctx.strokeStyle = style;
+    ctx.lineWidth = layout.barWidth;
+    ctx.setLineDash(layout.dash);
+    ctx.lineDashOffset = 0;
+    const count = bars.value.length;
+    for (let i = 0; i < count; i++) {
+      const h = barPixels(layout, bars.value[i]);
+      if (h > 0) {
+        const x = layout.posX[i] + layout.barWidth / 2;
+        ctx.beginPath();
+        ctx.moveTo(x, bottom);
+        ctx.lineTo(x, bottom - h);
+        ctx.stroke();
+      }
+      const peak = bars.peakAt(i);
+      if (peak > 0) {
+        const yp = barPixels(layout, peak);
+        if (yp >= layout.gapV) {
+          ctx.fillRect(layout.posX[i], bottom - yp, layout.barWidth, layout.ledHeight);
+        }
+      }
+    }
+    ctx.setLineDash(NO_DASH);
+  }
+  var LABELS = [
+    [20, "20"],
+    [50, "50"],
+    [100, "100"],
+    [200, "200"],
+    [500, "500"],
+    [1e3, "1k"],
+    [2e3, "2k"],
+    [5e3, "5k"],
+    [1e4, "10k"]
+  ];
+  function labelBand(freq, bands) {
+    for (let i = 0; i < bands.length; i++) {
+      const band = bands[i];
+      if (freq >= band.freqLo && (freq < band.freqHi || i === bands.length - 1 && freq === band.freqHi)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+  function drawScale(ctx, layout, bands, rowHeight, pixelRatio, font, color) {
+    ctx.clearRect(0, layout.height, layout.width, rowHeight);
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.65;
+    ctx.font = font;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    const y = layout.height + rowHeight - Math.round(3 * pixelRatio);
+    const space = Math.round(4 * pixelRatio);
+    let previousRight = -Infinity;
+    for (const [freq, text2] of LABELS) {
+      const i = labelBand(freq, bands);
+      if (i < 0) {
+        continue;
+      }
+      const w = ctx.measureText(text2).width;
+      const centre = (i + 0.5) * layout.slot;
+      const left = Math.round(Math.min(Math.max(centre - w / 2, 0), layout.width - w));
+      if (left < previousRight + space) {
+        continue;
+      }
+      ctx.fillText(text2, left, y);
+      previousRight = left + w;
+    }
+    ctx.restore();
   }
 
-  // app/js/elements/spectrum.ts
-  var STORAGE_KEY = "cyp-spectrum-large";
-  var LABELS = [[50, "50"], [100, "100"], [200, "200"], [500, "500"], [1e3, "1k"], [2e3, "2k"], [5e3, "5k"], [1e4, "10k"]];
-  function readLarge() {
-    try {
-      return localStorage.getItem(STORAGE_KEY) == "1";
-    } catch (e) {
-      return false;
+  // app/js/spectrum-playout.ts
+  var JITTER_MS = 60;
+  var EXTRA_AHEAD_MS = 250;
+  var Playout = class {
+    constructor() {
+      this.next = 0;
+      // time at which the next chunk should start; 0 = nothing scheduled
+      this.lastSeq = null;
+      this.missed = 0;
+      // chunks the server made that never arrived (counted from gaps in the sequence numbers)
+      this.resyncs = 0;
+      // times the queue was thrown away because the page was too far behind
+      this.restarts = 0;
     }
+    // times the timeline had to be restarted (underruns, first chunk)
+    // Forget the timeline (the page was hidden, the socket reconnected)
+    reset() {
+      this.next = 0;
+      this.lastSeq = null;
+    }
+    // `now`: the page clock in seconds, `duration`: seconds of audio in the chunk, `seq`: its sequence number
+    place(now, duration, seq) {
+      const latency = JITTER_MS / 1e3;
+      if (this.lastSeq !== null) {
+        const gap = seq - this.lastSeq - 1 >>> 0;
+        if (gap > 0 && gap < 2147483647) {
+          this.missed += gap;
+        }
+      }
+      this.lastSeq = seq;
+      let flush = false;
+      if (this.next <= now) {
+        this.next = now + latency;
+        this.restarts++;
+      } else if (this.next - now > latency + EXTRA_AHEAD_MS / 1e3) {
+        this.next = now + latency;
+        this.resyncs++;
+        flush = true;
+      }
+      const at = this.next;
+      this.next += duration;
+      return { at, flush };
+    }
+  };
+  var PlayoutFeed = class {
+    // time up to which the sink has been fed; null = not started
+    constructor(sink, rate) {
+      this.sink = sink;
+      this.rate = rate;
+      this.queue = [];
+      this.clock = null;
+    }
+    get queued() {
+      return this.queue.length;
+    }
+    // A chunk to be heard from time `at` (Playout.place)
+    add(at, samples2, channels) {
+      const frames = Math.floor(samples2.length / channels);
+      if (frames > 0) {
+        this.queue.push({ at, samples: samples2, channels, frames, pos: 0 });
+      }
+    }
+    // Throw away what is queued (a resync): what was already delivered stays
+    dropQueued() {
+      this.queue.length = 0;
+    }
+    // Forget everything (the strip was hidden)
+    reset() {
+      this.queue.length = 0;
+      this.clock = null;
+    }
+    // Deliver the audio of the time since the last call, up to `now`
+    advance(now) {
+      const rate = this.rate;
+      if (this.clock === null) {
+        this.clock = now;
+        return;
+      }
+      let clock = this.clock;
+      const window2 = this.sink.size / rate;
+      if (now - clock > window2) {
+        clock = now - window2;
+        while (this.queue.length > 0 && this.queue[0].at + (this.queue[0].frames - this.queue[0].pos) / rate <= clock) {
+          this.queue.shift();
+        }
+      }
+      const half = 0.5 / rate;
+      for (let guard = 0; guard < 4096 && clock < now; guard++) {
+        const head = this.queue[0];
+        if (head && head.at <= clock + half) {
+          const want = Math.floor((now - clock) * rate + 1e-3);
+          if (want <= 0) {
+            break;
+          }
+          const n = Math.min(head.frames - head.pos, want);
+          this.sink.writeFrames(head.samples, head.channels, head.pos, n);
+          head.pos += n;
+          clock += n / rate;
+          if (head.pos >= head.frames) {
+            this.queue.shift();
+          }
+        } else {
+          const until = head ? Math.min(head.at, now) : now;
+          const n = Math.floor((until - clock) * rate + 1e-3);
+          if (n > 0) {
+            this.sink.writeZeros(n);
+            clock += n / rate;
+          } else if (head && head.at <= now) {
+            clock = head.at;
+          } else {
+            break;
+          }
+        }
+      }
+      this.clock = clock;
+    }
+  };
+
+  // app/js/spectrum-dsp.ts
+  var Fft = class {
+    // reversed[i] = i with its bits reversed (log2(size) bits)
+    constructor(size) {
+      if (!Number.isInteger(size) || size < 2 || (size & size - 1) != 0) {
+        throw new Error(`FFT size must be a power of two, not ${size}`);
+      }
+      this.size = size;
+      const half = size >> 1;
+      this.cos = new Float64Array(half);
+      this.sin = new Float64Array(half);
+      for (let k = 0; k < half; k++) {
+        this.cos[k] = Math.cos(2 * Math.PI * k / size);
+        this.sin[k] = Math.sin(2 * Math.PI * k / size);
+      }
+      const bits = Math.round(Math.log2(size));
+      this.reversed = new Uint32Array(size);
+      for (let i = 0; i < size; i++) {
+        let r = 0;
+        for (let b = 0; b < bits; b++) {
+          r |= (i >> b & 1) << bits - 1 - b;
+        }
+        this.reversed[i] = r;
+      }
+    }
+    // Forward transform X[k] = sum x[n] e^(-2 pi i k n / N) of re/im (natural order in, natural order out), in place, not scaled
+    transform(re, im) {
+      const n = this.size;
+      for (let i = 0; i < n; i++) {
+        const j = this.reversed[i];
+        if (j > i) {
+          const tr = re[i];
+          re[i] = re[j];
+          re[j] = tr;
+          const ti = im[i];
+          im[i] = im[j];
+          im[j] = ti;
+        }
+      }
+      this.butterflies(re, im);
+    }
+    // The same for data that is already in bit-reversed order (the analyser loads its window that way, saving the swaps)
+    butterflies(re, im) {
+      const n = this.size;
+      for (let len = 2; len <= n; len <<= 1) {
+        const half = len >> 1;
+        const step = n / len;
+        for (let start = 0; start < n; start += len) {
+          for (let j = 0, k = 0; j < half; j++, k += step) {
+            const wr = this.cos[k];
+            const wi = -this.sin[k];
+            const a = start + j;
+            const b = a + half;
+            const xr = re[b] * wr - im[b] * wi;
+            const xi = re[b] * wi + im[b] * wr;
+            re[b] = re[a] - xr;
+            im[b] = im[a] - xi;
+            re[a] = re[a] + xr;
+            im[a] = im[a] + xi;
+          }
+        }
+      }
+    }
+  };
+  var BLACKMAN_ALPHA = 0.16;
+  function blackman(size) {
+    const a0 = (1 - BLACKMAN_ALPHA) / 2;
+    const a1 = 0.5;
+    const a2 = BLACKMAN_ALPHA / 2;
+    const w = new Float64Array(size);
+    for (let n = 0; n < size; n++) {
+      w[n] = a0 - a1 * Math.cos(2 * Math.PI * n / size) + a2 * Math.cos(4 * Math.PI * n / size);
+    }
+    return w;
   }
+  function smoothStep(previous, magnitude, tau) {
+    return tau * previous + (1 - tau) * magnitude;
+  }
+  function toDb(magnitude) {
+    return 20 * Math.log10(magnitude);
+  }
+  var SpectrumAnalyser = class {
+    // S[k] of the last analysis
+    constructor(size, smoothing) {
+      this.smoothing = smoothing;
+      // the latest `size` samples; `next` is where the following one goes, so it is also the oldest
+      this.next = 0;
+      this.fft = new Fft(size);
+      this.size = size;
+      this.bins = size >> 1;
+      this.db = new Float32Array(this.bins).fill(-Infinity);
+      this.window = blackman(size);
+      this.ring = new Float32Array(size);
+      this.re = new Float64Array(size);
+      this.im = new Float64Array(size);
+      this.smooth = new Float64Array(this.bins);
+    }
+    // All the audio and the smoothing forgotten (the strip was hidden or the stream restarted)
+    reset() {
+      this.ring.fill(0);
+      this.smooth.fill(0);
+      this.db.fill(-Infinity);
+      this.next = 0;
+    }
+    // `count` frames of interleaved 16 bit samples starting at frame `start`; channels are averaged to mono (what the
+    // Web Audio down-mix does for stereo)
+    writeFrames(samples2, channels, start, count) {
+      var _a;
+      const ring = this.ring;
+      const mask = this.size - 1;
+      let at = this.next;
+      let i = start * channels;
+      for (let f = 0; f < count; f++) {
+        let sum = 0;
+        for (let c = 0; c < channels; c++) {
+          sum += (_a = samples2[i++]) != null ? _a : 0;
+        }
+        ring[at] = sum / channels / 32768;
+        at = at + 1 & mask;
+      }
+      this.next = at;
+    }
+    writeZeros(count) {
+      const n = Math.min(count, this.size);
+      const mask = this.size - 1;
+      let at = this.next;
+      for (let i = 0; i < n; i++) {
+        this.ring[at] = 0;
+        at = at + 1 & mask;
+      }
+      this.next = at;
+    }
+    // One analysis: window, FFT, magnitude, smoothing, dB. Fills `db`. Allocates nothing.
+    analyse() {
+      const n = this.size;
+      const mask = n - 1;
+      const { re, im, ring, window: window2, fft } = this;
+      const reversed = fft.reversed;
+      for (let i = 0; i < n; i++) {
+        const j = reversed[i];
+        re[j] = ring[this.next + i & mask] * window2[i];
+        im[j] = 0;
+      }
+      fft.butterflies(re, im);
+      const tau = this.smoothing;
+      const scale = 1 / n;
+      for (let k = 0; k < this.bins; k++) {
+        const magnitude = Math.sqrt(re[k] * re[k] + im[k] * im[k]) * scale;
+        const s = smoothStep(this.smooth[k], magnitude, tau);
+        this.smooth[k] = s;
+        this.db[k] = toDb(s);
+      }
+    }
+  };
+
+  // app/js/spectrum-am.ts
+  var GRAVITY = 3.8;
+  var SCALE_ROW = 14;
+  var SCALE_FONT = 10.5;
+  var SLEEP_AFTER_MS = 500;
+  function amSupported() {
+    return typeof requestAnimationFrame == "function" && typeof HTMLCanvasElement != "undefined";
+  }
+  function need(value, name) {
+    if (value === void 0) {
+      throw new Error(`the spectrum preset has no ${name}`);
+    }
+    return value;
+  }
+  var AmView = class {
+    // chunks taken (for diagnostics)
+    // host: the element that gets the canvas
+    constructor(host) {
+      this.host = host;
+      this.playout = new Playout();
+      this.canvas = document.createElement("canvas");
+      this.layout = null;
+      this.gradient = null;
+      this.scaleRow = 0;
+      // canvas px of the label row at the bottom (0 = the strip is too low for it)
+      this.pixelRatio = 1;
+      this.observer = null;
+      this.onResize = () => {
+        this.resize();
+      };
+      this.shown = false;
+      // the strip is on screen and the tab is visible: chunks are taken and drawn
+      this.disposed = false;
+      this.runId = 0;
+      // requestAnimationFrame handle of the loop; 0 = not running
+      this.lastDraw = 0;
+      this.lastPush = 0;
+      this.minDb = need(SPECTRUM_OPTIONS.floorDb, "floorDb");
+      this.maxDb = need(SPECTRUM_OPTIONS.ceilingDb, "ceilingDb");
+      this.fps = need(SPECTRUM_OPTIONS.frameRate, "frameRate");
+      this.mode = need(SPECTRUM_OPTIONS.bandMode, "bandMode");
+      this.chunks = 0;
+      this.frame = () => {
+        this.runId = 0;
+        if (!this.shown || this.disposed) {
+          return;
+        }
+        this.runId = requestAnimationFrame(this.frame);
+        const now = performance.now();
+        const since = now - this.lastDraw;
+        if (since < this.interval) {
+          return;
+        }
+        this.lastDraw = now - (this.lastDraw ? since % this.interval : 0);
+        this.feed.advance(now / 1e3);
+        this.analyser.analyse();
+        this.bars.update(this.analyser.db, this.minDb, this.maxDb, this.peaks);
+        if (this.layout && this.gradient) {
+          drawLeds(this.ctx, this.layout, this.bars, this.gradient);
+        }
+        if (this.bars.idle && this.feed.queued == 0 && now - this.lastPush > SLEEP_AFTER_MS) {
+          this.stopLoop();
+        }
+      };
+      const ctx = this.canvas.getContext("2d");
+      if (!ctx) {
+        throw new Error("canvas is not available");
+      }
+      this.ctx = ctx;
+      this.canvas.style.maxWidth = "100%";
+      this.analyser = new SpectrumAnalyser(need(SPECTRUM_OPTIONS.windowSize, "windowSize"), need(SPECTRUM_OPTIONS.smoothingTau, "smoothingTau"));
+      this.rate = 44100;
+      this.feed = new PlayoutFeed(this.analyser, this.rate);
+      this.bars = new Bars(this.makeBands());
+      this.peaks = peakParams(this.fps, need(SPECTRUM_OPTIONS.peakHoldMs, "peakHoldMs"), GRAVITY, 1);
+      this.interval = 975 / this.fps;
+      host.appendChild(this.canvas);
+      if (typeof ResizeObserver != "undefined") {
+        this.observer = new ResizeObserver(this.onResize);
+        this.observer.observe(host);
+      } else {
+        window.addEventListener("resize", this.onResize);
+      }
+      this.mark();
+      this.resize();
+    }
+    makeBands() {
+      return buildBands(this.rate, this.analyser.size, need(SPECTRUM_OPTIONS.lowestHz, "lowestHz"), need(SPECTRUM_OPTIONS.highestHz, "highestHz"), bandsPerOctave(this.mode));
+    }
+    mark() {
+      this.host.dataset["state"] = this.shown ? "running" : "idle";
+    }
+    // The canvas follows the size of its box (device pixels); the LED layout and the gradient follow the canvas
+    resize() {
+      if (this.disposed) {
+        return;
+      }
+      const pixelRatio = window.devicePixelRatio / (SPECTRUM_OPTIONS.halfResolution ? 2 : 1);
+      const width = Math.round(this.host.clientWidth * pixelRatio);
+      const height = Math.round(this.host.clientHeight * pixelRatio);
+      if (width < 2 || height < 2) {
+        this.layout = null;
+        return;
+      }
+      if (this.layout && this.canvas.width == width && this.canvas.height == height) {
+        return;
+      }
+      this.canvas.width = width;
+      this.canvas.height = height;
+      this.pixelRatio = pixelRatio;
+      this.scaleRow = height >= SCALE_ROW * 4 * pixelRatio ? Math.round(SCALE_ROW * pixelRatio) : 0;
+      const barHeight = height - this.scaleRow;
+      const lowResHiDpi = window.devicePixelRatio > 1 && window.screen.height <= 540;
+      this.layout = layoutLeds(width, barHeight, this.bars.bands.length, this.mode, pixelRatio, lowResHiDpi, need(SPECTRUM_OPTIONS.barGapShare, "barGapShare"));
+      this.peaks = peakParams(this.fps, need(SPECTRUM_OPTIONS.peakHoldMs, "peakHoldMs"), GRAVITY, barHeight / pixelRatio);
+      const grad = this.ctx.createLinearGradient(0, 0, 0, barHeight);
+      const stops = HIFI_GRADIENT.colorStops;
+      stops.forEach((stop, i) => {
+        var _a;
+        if (typeof stop == "string") {
+          grad.addColorStop(stops.length > 1 ? i / (stops.length - 1) : 0, stop);
+        } else {
+          grad.addColorStop((_a = stop.pos) != null ? _a : 0, stop.color);
+        }
+      });
+      this.gradient = grad;
+      this.drawScale();
+      if (this.runId == 0) {
+        drawLeds(this.ctx, this.layout, this.bars, grad);
+      }
+    }
+    // The frequency labels: static, so only a resize (a new canvas size clears the bitmap) or a new band table draws them
+    drawScale() {
+      if (!this.layout || this.scaleRow == 0) {
+        return;
+      }
+      const style = getComputedStyle(this.host);
+      const px = Math.round(SCALE_FONT * this.pixelRatio * 10) / 10;
+      drawScale(this.ctx, this.layout, this.bars.bands, this.scaleRow, this.pixelRatio, `${px}px ${style.fontFamily || "sans-serif"}`, style.color || "#ddd");
+    }
+    get running() {
+      return !this.disposed && this.shown;
+    }
+    // The strip is on screen and the tab visible (true), or not (false: the loop stops and everything queued or smoothed is
+    // forgotten, so a hidden page costs nothing)
+    show(shown) {
+      if (this.disposed || shown == this.shown) {
+        return;
+      }
+      this.shown = shown;
+      this.mark();
+      if (!shown) {
+        this.stopLoop();
+        this.flush();
+      }
+    }
+    // Forgets the audio, the timeline and the bars; the canvas is cleared
+    flush() {
+      this.feed.reset();
+      this.playout.reset();
+      this.analyser.reset();
+      this.bars.reset();
+      if (this.layout) {
+        this.ctx.clearRect(0, 0, this.layout.width, this.layout.height);
+      }
+    }
+    stopLoop() {
+      if (this.runId != 0) {
+        cancelAnimationFrame(this.runId);
+        this.runId = 0;
+      }
+    }
+    startLoop() {
+      if (this.runId == 0 && this.shown && !this.disposed) {
+        this.lastDraw = 0;
+        this.runId = requestAnimationFrame(this.frame);
+      }
+    }
+    // One chunk from the server
+    push(frame) {
+      if (!this.shown || this.disposed) {
+        return;
+      }
+      const frames = Math.floor(frame.samples.length / frame.channels);
+      if (frames == 0) {
+        return;
+      }
+      if (frame.rate != this.rate) {
+        this.setRate(frame.rate);
+      }
+      const now = performance.now();
+      const placed = this.playout.place(now / 1e3, frames / frame.rate, frame.seq);
+      if (placed.flush) {
+        this.feed.dropQueued();
+      }
+      this.feed.add(placed.at, frame.samples, frame.channels);
+      this.lastPush = now;
+      this.chunks++;
+      this.startLoop();
+    }
+    // The sample rate of the stream is not the one the band table was made for
+    setRate(rate) {
+      this.rate = rate;
+      this.flush();
+      this.feed.rate = rate;
+      this.bars = new Bars(this.makeBands());
+      this.drawScale();
+    }
+    // What is drawn now (for the diagnostics of the page): the level of every bar, 0..1
+    levels() {
+      return Array.from(this.bars.value);
+    }
+    dispose() {
+      var _a;
+      if (this.disposed) {
+        return;
+      }
+      this.stopLoop();
+      this.flush();
+      this.disposed = true;
+      (_a = this.observer) == null ? void 0 : _a.disconnect();
+      window.removeEventListener("resize", this.onResize);
+      this.canvas.remove();
+    }
+  };
+
+  // app/js/elements/spectrum.ts
   var Spectrum = class extends Component {
     constructor() {
       super(...arguments);
-      this.canvas = node("canvas", {}, "", this);
-      this.frame = null;
+      this.host = node("div", { className: "am-host" }, "", this);
+      this.am = null;
       this.available = false;
-      this.painting = false;
     }
     connectedCallback() {
       super.connectedCallback();
       this.hidden = true;
-      this.dataset["large"] = readLarge() ? "1" : "";
-      this.addEventListener("click", () => this.toggleLarge());
-      new ResizeObserver(() => this.paintSoon()).observe(this);
       document.addEventListener("visibilitychange", () => this.updateWanted());
     }
     onAppLoad() {
+      if (!amSupported()) {
+        return;
+      }
       onSpectrumState((state) => this.onState(state));
-      onSpectrumFrame((frame) => {
-        this.frame = frame;
-        this.paintSoon();
+      onSpectrumPcm((frame) => {
+        var _a;
+        return (_a = this.am) == null ? void 0 : _a.push(frame);
       });
       startSpectrum();
     }
     onState(state) {
       this.available = state.available;
       this.hidden = !state.available;
-      if (state.settings.enabled === false) {
-        this.frame = null;
-        this.canvas.remove();
-      } else if (!this.canvas.isConnected) {
-        this.appendChild(this.canvas);
+      if (state.available && !this.am) {
+        try {
+          this.am = new AmView(this.host);
+        } catch (e) {
+          console.log("spectrum: the analyser is not available:", e);
+          this.hidden = true;
+        }
       }
       this.updateWanted();
-      this.paintSoon();
     }
+    // Nothing is asked of the server while hidden; raw audio as soon as the strip is on screen and the tab visible
     updateWanted() {
-      wantSpectrumFrames(this.available && document.visibilityState == "visible");
-    }
-    toggleLarge() {
-      const large = this.dataset["large"] != "1";
-      this.dataset["large"] = large ? "1" : "";
-      try {
-        localStorage.setItem(STORAGE_KEY, large ? "1" : "0");
-      } catch (e) {
-      }
-      this.paintSoon();
-    }
-    paintSoon() {
-      if (this.painting || this.hidden) {
-        return;
-      }
-      this.painting = true;
-      requestAnimationFrame(() => {
-        this.painting = false;
-        this.paint();
-      });
-    }
-    paint() {
-      var _a, _b;
-      const { canvas } = this;
-      const dpr = window.devicePixelRatio || 1;
-      const width = Math.round(canvas.clientWidth * dpr);
-      const height = Math.round(canvas.clientHeight * dpr);
-      if (width == 0 || height == 0) {
-        return;
-      }
-      if (canvas.width != width || canvas.height != height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        return;
-      }
-      ctx.clearRect(0, 0, width, height);
-      const large = this.dataset["large"] == "1";
-      const labelHeight = large ? Math.round(14 * dpr) : 0;
-      const top = Math.round(2 * dpr);
-      const area = height - labelHeight - top;
-      const frame = this.frame;
-      const bands = frame ? frame.heights.length : 32;
-      const segments = frame ? frame.segments : 16;
-      const gap = Math.max(1, Math.round(dpr));
-      const barWidth = Math.max(1, (width - gap * (bands - 1)) / bands);
-      const layout = layoutSegments(area, segments, gap);
-      const { rows, segHeight } = layout;
-      const style = getComputedStyle(this);
-      const dim = style.getPropertyValue("--spectrum-off").trim() || "rgba(128,128,128,0.2)";
-      for (let b = 0; b < bands; b++) {
-        const x = b * (barWidth + gap);
-        const lit = mapLevel(frame ? (_a = frame.heights[b]) != null ? _a : 0 : 0, segments, rows);
-        const peak = mapLevel(frame ? (_b = frame.peaks[b]) != null ? _b : 0 : 0, segments, rows);
-        for (let s = 1; s <= rows; s++) {
-          const y = top + area - s * segHeight - (s - 1) * layout.gap;
-          const on = s <= lit || s == peak;
-          ctx.fillStyle = on ? this.colorOf(s / rows, s == peak && s > lit) : dim;
-          ctx.fillRect(x, y, barWidth, Math.max(1, segHeight));
-        }
-      }
-      if (large) {
-        ctx.fillStyle = style.color;
-        ctx.globalAlpha = 0.7;
-        ctx.font = `${Math.round(10 * dpr)}px sans-serif`;
-        ctx.textAlign = "center";
-        for (const [freq, label] of LABELS) {
-          const index = bands * Math.log(freq / 20) / Math.log(1e3);
-          ctx.fillText(label, index * (barWidth + gap) - gap / 2, height - Math.round(3 * dpr));
-        }
-        ctx.globalAlpha = 1;
-      }
-    }
-    // green, then yellow, then red towards the top; the peak marker is white
-    colorOf(position, isPeak) {
-      if (isPeak) {
-        return "#ffffff";
-      }
-      if (position > 0.85) {
-        return "#ff3b30";
-      }
-      if (position > 0.65) {
-        return "#ffcc00";
-      }
-      return "#34c759";
+      var _a;
+      const visible = this.available && !this.hidden && document.visibilityState == "visible";
+      (_a = this.am) == null ? void 0 : _a.show(visible);
+      wantSpectrumAudio(visible && !!this.am);
     }
   };
   customElements.define("cyp-spectrum", Spectrum);
@@ -2724,7 +3305,7 @@
 
   // app/js/elements/file-tools.ts
   var SORT_KEYS = ["name", "modified"];
-  var STORAGE_KEY2 = "cyp-library-sort";
+  var STORAGE_KEY = "cyp-library-sort";
   var DEBOUNCE = 400;
   var LABELS2 = {
     name: "Name",
@@ -2735,7 +3316,7 @@
   }
   function loadSort() {
     try {
-      const data = JSON.parse(localStorage.getItem(STORAGE_KEY2) || "null");
+      const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
       if (isSortOrder(data)) {
         return { key: data.key, desc: data.desc };
       }
@@ -2745,7 +3326,7 @@
   }
   function saveSort(order) {
     try {
-      localStorage.setItem(STORAGE_KEY2, JSON.stringify(order));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(order));
     } catch (e) {
     }
   }
@@ -3382,6 +3963,7 @@
   var dirEffective = byId("fetch-dir-effective", HTMLDivElement);
   var intervalInput = byId("fetch-interval", HTMLInputElement);
   var rsgainInput = byId("fetch-rsgain", HTMLInputElement);
+  var maxStreamsInput = byId("fetch-max-streams", HTMLInputElement);
   var saveButton = byId("fetch-save", HTMLButtonElement);
   var runButton = byId("fetch-run", HTMLButtonElement);
   var statusLine = byId("fetch-status", HTMLDivElement);
@@ -3411,6 +3993,7 @@
       dirEffective.textContent = `Syncs into: ${s.effectiveDir}`;
       intervalInput.value = String(s.intervalMinutes);
       rsgainInput.checked = s.rsgain;
+      maxStreamsInput.value = s.maxStreams ? String(s.maxStreams) : "";
       savedEnabled = s.enabled;
       updateRunButton();
     } catch (e) {
@@ -3433,7 +4016,9 @@
       key: keyInput.value,
       dir: dirInput.value,
       intervalMinutes: Number(intervalInput.value),
-      rsgain: rsgainInput.checked
+      rsgain: rsgainInput.checked,
+      maxStreams: maxStreamsInput.value.trim() === "" ? 0 : Number(maxStreamsInput.value)
+      // empty = automatic
     };
     const res = await fetch("/fetch/settings", {
       method: "POST",
@@ -3458,6 +4043,23 @@
       statusLineEl(`Downloaded ${p.downloaded} \xB7 Already there ${p.alreadyThere} \xB7 Conflicts ${p.conflicts} \xB7 Failed ${p.failed}`),
       statusLineEl(`Copied ${megabytes2(p.bytesDone)} MB of ${megabytes2(p.bytesTotal)} MB \xB7 Library ${p.libraryFiles} files / ${gigabytes(p.librarySize)} GB`)
     ];
+  }
+  function streamsLine(p) {
+    if (p.streams <= 0 && p.ceilingBytesPerSecond === null) {
+      return [];
+    }
+    const parts = [];
+    if (p.streams > 0) {
+      parts.push(`Streams ${p.streams} (up to ${p.streamsMax})`);
+    }
+    if (p.ceilingBytesPerSecond !== null) {
+      parts.push(`Link ${formatSpeed(p.ceilingBytesPerSecond)}${p.limit ? ` (${p.limit})` : ""}`);
+    }
+    return [statusLineEl(parts.join(" \xB7 "))];
+  }
+  function copyingText(p) {
+    const more = p.currentFiles.length - 1;
+    return `Copying ${p.index} of ${p.total}: ${p.current}${more > 0 ? ` and ${more} more` : ""}`;
   }
   function renderBar(p, speed) {
     const result = p.result;
@@ -3488,10 +4090,15 @@
     if (p.running) {
       if (p.updatingLibrary) {
         lines.push(statusLineEl("Updating the library\u2026"));
+      } else if (p.phase == "tagging") {
+        lines.push(statusLineEl("Tagging the new files\u2026"));
+      } else if (p.phase == "probing") {
+        lines.push(statusLineEl("Measuring the connection\u2026"));
       } else {
-        lines.push(statusLineEl(p.stopping ? "Stopping after the current chunk\u2026" : `Copying ${p.index} of ${p.total}: ${p.current}`));
+        lines.push(statusLineEl(p.stopping ? "Stopping after the current chunk\u2026" : copyingText(p)));
       }
       lines.push(...countLines(p));
+      lines.push(...streamsLine(p));
     } else if (p.result) {
       if (p.result.stopped) {
         lines.push(statusLineEl("Stopped by you. Copied files were kept."));

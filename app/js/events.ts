@@ -8,6 +8,7 @@ declare global {
 		"idle-change": CustomEvent<string[]>;
 		"song-change": CustomEvent<SongData>;
 		"queue-length-change": CustomEvent<number>;
+		"mpd-close": Event;
 	}
 }
 

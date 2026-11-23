@@ -83,6 +83,7 @@ cyp-eq {
 		grid-gap: var(--spacing);
 	}
 	dt { font-weight: bold; }
+	dt[hidden], dd[hidden] { display: none; }
 	dd {
 		margin: 0;
 		.flex-row;
@@ -92,16 +93,6 @@ cyp-eq {
 		output { flex: none; min-width: 6ch; text-align: right; font-variant-numeric: tabular-nums; }
 		label { .flex-row; gap: 4px; }
 	}
-
-	.sp-enable {
-		.flex-row;
-		gap: 6px;
-		margin-bottom: var(--spacing);
-		font-weight: bold;
-		small { font-weight: normal; opacity: 0.7; }
-	}
-
-	.sp-options.sp-off { opacity: 0.45; }
 
 	.spectrum-hint {
 		margin-bottom: var(--spacing);

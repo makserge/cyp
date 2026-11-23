@@ -4,10 +4,13 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as http from "http";
-import * as https from "https";
 import { execFile } from "child_process";
 import { assertNoSymlinks, writeFileAtomic } from "./fs-safe.js";
+import { cleanStaleParts, etaOf, Http, SpeedEwma, SyncError, TransferEngine } from "./transfer.js";
+import type { EngineHooks, TransferFile } from "./transfer.js";
 import type { FetchProgress, FetchSettings, LibraryStatus, SyncResult } from "./api.js";
+
+export { SyncError };
 
 type Settings = FetchSettings;
 type Progress = FetchProgress;
@@ -16,6 +19,7 @@ const AUDIO_EXTS = [".mp3", ".flac", ".wav", ".ogg", ".m4a"];
 const MIN_KEY_LENGTH = 16;
 const TICK_MS = 60 * 1000;
 const FALLBACK_MUSIC_DIR = "/var/lib/mpd/music";
+const MAX_STREAMS_SETTING = 8; // the most parallel streams the setting allows (0 = automatic)
 
 // The folder a NEW installation starts with (no fetch.json yet, or one without a "dir" entry). Existing installs
 // keep their saved value, and a saved empty Folder keeps its old meaning: the MPD music folder (music_directory).
@@ -30,20 +34,11 @@ export function defaultSyncDir(): string {
 interface RemoteFile {
 	name: string;
 	size: number;
+	sha256?: string | null; // optional in the listing: the file is verified against it when present
 }
 
 type RunCommand = (cmd: string, args: string[]) => Promise<string>;
 type Log = (message: string) => void;
-
-export class SyncError extends Error {
-	retryable: boolean;
-	stopped = false;
-
-	constructor(message: string, retryable: boolean) {
-		super(message);
-		this.retryable = retryable;
-	}
-}
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -92,7 +87,7 @@ export function mpdMusicDir(): string {
 }
 
 function defaults(): Settings {
-	return { enabled: false, url: "", key: "", dir: "", intervalMinutes: 60, rsgain: false };
+	return { enabled: false, url: "", key: "", dir: "", intervalMinutes: 60, rsgain: false, maxStreams: 0 };
 }
 
 // An empty Folder means the MPD music folder, as it always did
@@ -120,6 +115,7 @@ function readSettings(data: unknown): Partial<Settings> {
 	const dir = expect("dir", "dir" in data ? data.dir : undefined, "text", isString);
 	const intervalMinutes = expect("intervalMinutes", "intervalMinutes" in data ? data.intervalMinutes : undefined, "a number", isNumber);
 	const rsgain = expect("rsgain", "rsgain" in data ? data.rsgain : undefined, "true or false", isBool);
+	const maxStreams = expect("maxStreams", "maxStreams" in data ? data.maxStreams : undefined, "a number", isNumber);
 
 	if (enabled !== undefined) { result.enabled = enabled; }
 	if (url !== undefined) { result.url = url; }
@@ -127,6 +123,7 @@ function readSettings(data: unknown): Partial<Settings> {
 	if (dir !== undefined) { result.dir = dir; }
 	if (intervalMinutes !== undefined) { result.intervalMinutes = intervalMinutes; }
 	if (rsgain !== undefined) { result.rsgain = rsgain; }
+	if (maxStreams !== undefined) { result.maxStreams = maxStreams; }
 	return result;
 }
 
@@ -154,6 +151,7 @@ export function saveSettings(input: unknown): Settings {
 	s.key = String(s.key || "").trim();
 	s.dir = String(s.dir || "").trim();
 	s.intervalMinutes = Number(s.intervalMinutes);
+	s.maxStreams = Number(s.maxStreams);
 
 	if (s.enabled) {
 		if (!/^https?:\/\/[^\s]+$/.test(s.url)) { throw new Error("The phone address must start with http:// or https://"); }
@@ -163,69 +161,11 @@ export function saveSettings(input: unknown): Settings {
 	if (!Number.isInteger(s.intervalMinutes) || s.intervalMinutes < 5 || s.intervalMinutes > 1440) {
 		throw new Error("The interval must be between 5 and 1440 minutes");
 	}
+	if (!Number.isInteger(s.maxStreams) || s.maxStreams < 0 || s.maxStreams > MAX_STREAMS_SETTING) {
+		throw new Error(`Max streams must be 0 (automatic) or a whole number up to ${MAX_STREAMS_SETTING}`);
+	}
 	writeFileAtomic(settingsFile(), JSON.stringify(s, null, 2), 0o600);
 	return s;
-}
-
-function stoppedError(): SyncError {
-	const error = new SyncError("stopped", false);
-	error.stopped = true;
-	return error;
-}
-
-// Opens a GET request to the device app. Status codes become SyncErrors
-function openResponse(url: string, key: string): Promise<http.IncomingMessage> {
-	return new Promise((resolve, reject) => {
-		const lib = url.startsWith("https:") ? https : http;
-		const req = lib.get(url, { headers: { Authorization: `Bearer ${key}` }, timeout: 30000 }, res => {
-			if (res.statusCode === 401) {
-				res.resume();
-				return reject(new SyncError("the phone app rejected the key", false));
-			}
-			if (res.statusCode !== 200) {
-				res.resume();
-				return reject(new SyncError(`the phone app answered ${res.statusCode}`, (res.statusCode ?? 0) >= 500));
-			}
-			resolve(res);
-		});
-		req.on("timeout", () => req.destroy(new SyncError("the phone app did not answer in time", true)));
-		req.on("error", error => reject(new SyncError(`cannot reach the phone app: ${error.message}`, true)));
-	});
-}
-
-// Text of a response, e.g. the file list
-async function fetchText(url: string, key: string): Promise<string> {
-	const res = await openResponse(url, key);
-	return new Promise((resolve, reject) => {
-		let body = "";
-		res.setEncoding("utf8");
-		res.on("data", (chunk: string) => { body += chunk; });
-		res.on("end", () => resolve(body));
-		res.on("error", reject);
-	});
-}
-
-// Writes a file to toFile and returns the number of bytes. onBytes is called per chunk;
-// a stop request ends the transfer between chunks
-async function downloadTo(url: string, key: string, toFile: string, onBytes: (n: number) => void): Promise<number> {
-	const res = await openResponse(url, key);
-	return new Promise((resolve, reject) => {
-		let bytes = 0;
-		const out = fs.createWriteStream(toFile, { flags: "wx" }); // never opens an existing file or symlink
-		res.on("data", (chunk: Buffer) => {
-			bytes += chunk.length;
-			onBytes(chunk.length);
-			if (stopRequested) {
-				res.destroy();
-				out.destroy();
-				reject(stoppedError());
-			}
-		});
-		res.on("error", reject);
-		out.on("error", reject);
-		out.on("finish", () => resolve(bytes));
-		res.pipe(out);
-	});
 }
 
 // Path parts of a relative name such as "Album/CD 1/01.mp3", or null if unsafe.
@@ -263,18 +203,6 @@ function localFiles(dir: string): Map<string, number> {
 	return files;
 }
 
-// Leftovers of interrupted copies (.part) anywhere below dir
-function removePartFiles(dir: string): void {
-	const walk = (current: string): void => {
-		for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-			const full = path.join(current, entry.name);
-			if (entry.isDirectory()) { walk(full); }
-			else if (entry.name.endsWith(".part")) { fs.unlinkSync(full); }
-		}
-	};
-	walk(dir);
-}
-
 let running = false;
 let lastRun = 0;
 let stopRequested = false;
@@ -284,6 +212,8 @@ function freshProgress(): Progress {
 		running: false, stopping: false, current: "", index: 0, total: 0,
 		bytesDone: 0, bytesTotal: 0, bytesUnknown: false, downloaded: 0, alreadyThere: 0, conflicts: 0, failed: 0,
 		libraryFiles: 0, librarySize: 0, reindexed: false, updatingLibrary: false, errors: [], result: null,
+		phase: "idle", streams: 0, streamsMax: 0, ceilingBytesPerSecond: null, limit: "", currentFiles: [],
+		bytesPerSecond: null, etaSeconds: null, resumedBytes: 0,
 	};
 }
 
@@ -297,8 +227,24 @@ function emptyResult(): SyncResult {
 // What the settings page shows while a sync runs
 const progress: Progress = freshProgress();
 
+// Speed of the copy as an exponentially weighted average (time constant 15 s); updated whenever the status is read
+const speedModel = new SpeedEwma(15000);
+let speedAt = 0;
+
 export function getProgress(): Progress {
-	return { ...progress, errors: [...progress.errors] };
+	if (progress.running && progress.phase == "copying") {
+		const now = Date.now();
+		if (now - speedAt >= 250) {
+			speedAt = now;
+			speedModel.update(now, progress.bytesDone - progress.resumedBytes);
+		}
+		progress.bytesPerSecond = speedModel.speed;
+		progress.etaSeconds = etaOf(progress.bytesTotal - progress.bytesDone, speedModel.speed, progress.bytesTotal > 0 && !progress.bytesUnknown);
+	} else if (!progress.running) {
+		progress.bytesPerSecond = null;
+		progress.etaSeconds = null;
+	}
+	return { ...progress, errors: [...progress.errors], currentFiles: [...progress.currentFiles] };
 }
 
 // Asks the running sync to stop after the current chunk. Files already copied are kept and added to MPD
@@ -384,7 +330,10 @@ export async function syncOnce(settings: Settings, log: Log = console.log): Prom
 	running = true;
 	stopRequested = false;
 	lastRun = Date.now();
-	Object.assign(progress, freshProgress(), { running: true });
+	Object.assign(progress, freshProgress(), { running: true, phase: "listing" });
+	speedModel.reset(Date.now(), 0);
+	speedAt = 0;
+	const client = new Http(settings.key);
 	const result = emptyResult();
 	try {
 		const dir = effectiveDir(settings);
@@ -399,11 +348,12 @@ export async function syncOnce(settings: Settings, log: Log = console.log): Prom
 			throw new SyncError(`cyp cannot write to ${dir}: give the user that runs cyp write access to this folder (see README, Folder permissions)`, false);
 		}
 
-		const remote: unknown = JSON.parse(await fetchText(`${settings.url}/api/v1/files`, settings.key));
+		const remote: unknown = JSON.parse(await client.getText(`${settings.url}/api/v1/files`));
 		if (!Array.isArray(remote)) { throw new SyncError("unexpected answer from the phone app", false); }
 		const remoteFiles = remote.filter(isRemoteFile);
 
-		removePartFiles(dir);
+		// Leftovers of interrupted copies: a .part with a valid range map (big files) is kept and resumed, the rest goes
+		cleanStaleParts(dir);
 		const local = localFiles(dir);
 		for (const [name, size] of local) {
 			if (isSafeAudioName(name)) { progress.libraryFiles++; progress.librarySize += size; }
@@ -425,41 +375,74 @@ export async function syncOnce(settings: Settings, log: Log = console.log): Prom
 		progress.bytesUnknown = todo.some(f => !(f.size > 0));
 
 		const added: string[] = [];
-		for (const [i, file] of todo.entries()) {
-			if (stopRequested) { result.stopped = true; break; }
-			progress.index = i + 1;
-			progress.current = file.name;
+		const byUrl = new Map<string, { file: RemoteFile; dest: string; parts: string[] }>();
+		const files: TransferFile[] = todo.map(file => {
 			const parts = relativeParts(file.name) ?? [];
 			const dest = path.join(dir, ...parts);
-			const part = dest + ".part";
-			try {
+			const url = `${settings.url}/api/v1/files/${parts.map(encodeURIComponent).join("/")}`;
+			byUrl.set(url, { file, dest, parts });
+			const sha = typeof file.sha256 == "string" && /^[0-9a-fA-F]{64}$/.test(file.sha256) ? file.sha256 : null;
+			return { name: file.name, size: file.size, sha256: sha, url, part: dest + ".part" };
+		});
+		const info = (f: TransferFile) => byUrl.get(f.url) as { file: RemoteFile; dest: string; parts: string[] };
+		let started = 0;
+		const hooks: EngineHooks = {
+			onBytes: n => { progress.bytesDone += n; },
+			onStreams: (k, max) => { progress.streams = k; progress.streamsMax = max; },
+			onCeiling: (c, limit) => { progress.ceilingBytesPerSecond = c; progress.limit = limit; },
+			onPhase: phase => {
+				progress.phase = phase;
+				if (phase == "copying") { speedModel.reset(Date.now(), progress.bytesDone - progress.resumedBytes); }
+			},
+			onActive: names => {
+				progress.currentFiles = names;
+				progress.current = names[0] ?? progress.current;
+				started = Math.max(started, progress.downloaded + progress.failed + names.length);
+				progress.index = Math.min(progress.total, started);
+			},
+			beforeFile: f => {
+				const { dest, parts } = info(f);
 				assertNoSymlinks(dir, parts); // a symlinked subfolder could lead the write out of the sync folder
 				fs.mkdirSync(path.dirname(dest), { recursive: true });
-				const url = `${settings.url}/api/v1/files/${parts.map(encodeURIComponent).join("/")}`;
-				const bytes = await downloadTo(url, settings.key, part, n => { progress.bytesDone += n; });
-				if (file.size > 0 && bytes !== file.size) { throw new SyncError(`size mismatch for ${file.name}`, false); }
-				if (fs.existsSync(dest)) { fs.unlinkSync(part); result.conflicts++; progress.conflicts = result.conflicts; continue; }
-				fs.renameSync(part, dest);
+			},
+			onFileDone: f => {
+				const { file, dest } = info(f);
+				if (fs.existsSync(dest)) {
+					fs.unlinkSync(f.part);
+					result.conflicts++;
+					progress.conflicts = result.conflicts;
+					return "conflict";
+				}
+				fs.renameSync(f.part, dest);
 				added.push(file.name);
 				result.downloaded++;
 				progress.downloaded = result.downloaded;
 				progress.libraryFiles++;
 				progress.librarySize += Math.max(0, file.size);
-			} catch (error) {
-				if (fs.existsSync(part)) { fs.unlinkSync(part); }
-				if ((error instanceof SyncError && error.stopped) || stopRequested) { result.stopped = true; break; }
-				if (error instanceof SyncError && error.retryable) { throw error; }
+				return "added";
+			},
+			onFileFailed: (f, error) => {
 				result.failed++;
 				progress.failed = result.failed;
-				const message = `${file.name}: ${errorMessage(error)}`;
+				const message = `${f.name}: ${errorMessage(error)}`;
 				result.errors.push(message);
 				progress.errors.push(message);
-				log(`sync: failed ${file.name}: ${errorMessage(error)}`);
-			}
-		}
+				log(`sync: failed ${f.name}: ${errorMessage(error)}`);
+			},
+		};
+		const engine = new TransferEngine(settings.url, client, hooks, {
+			maxStreams: settings.maxStreams,
+			isStopped: () => stopRequested,
+			log,
+			probeDir: dir,
+		});
+		const outcome = await engine.run(files, bytes => { progress.resumedBytes = bytes; });
+		if (outcome.error) { throw outcome.error; } // a lost connection ends the run, partial big files are kept for the next one
+		if (outcome.stopped || stopRequested) { result.stopped = true; }
 
 		if (added.length > 0 && settings.rsgain) {
 			// rsgain takes a folder, not single files
+			progress.phase = "tagging";
 			await runCommand("rsgain", ["easy", dir]);
 			await runCommand("mpc", ["replaygain", "track"]);
 		}
@@ -471,6 +454,7 @@ export async function syncOnce(settings: Settings, log: Log = console.log): Prom
 				result.errors.push("folder is outside the MPD music folder: run 'mpc update' manually");
 			} else {
 				progress.updatingLibrary = true;
+				progress.phase = "updating";
 				const update = await updateLibrary("sync", { rel }); // no path: whole library
 				progress.updatingLibrary = false;
 				if (!update.ok) { throw new SyncError(update.error ?? "mpc update failed", false); }
@@ -490,7 +474,11 @@ export async function syncOnce(settings: Settings, log: Log = console.log): Prom
 		progress.running = false;
 		progress.stopping = false;
 		progress.updatingLibrary = false;
+		progress.phase = "idle";
+		progress.streams = 0;
+		progress.currentFiles = [];
 		progress.result = result;
+		client.close();
 	}
 	return result;
 }

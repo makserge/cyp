@@ -3,6 +3,8 @@ import * as html from "../html.js";
 import * as format from "../format.js";
 import Component from "../component.js";
 import { isXRange, type XRange } from "../range.js";
+import * as conf from "../conf.js";
+import { Ticker, elapsedNow, parseDuration, progressFraction, seekTarget, shouldTick, showTimeline } from "../progress.js";
 import type { SongData, StatusData } from "../parser.js";
 
 
@@ -60,6 +62,11 @@ class Player extends Component {
 	};
 	protected toggleVolume = 0;
 	protected DOM: PlayerDOM;
+	// runs only while MPD plays: stopped by pause, stop, a closed connection and the system shutdown
+	protected ticker = new Ticker(() => this.updateElapsed(), ELAPSED_PERIOD, {
+		set: (cb, ms) => window.setInterval(cb, ms),
+		clear: handle => window.clearInterval(handle as number)
+	});
 
 	constructor() {
 		super();
@@ -71,8 +78,28 @@ class Player extends Component {
 		this.updateStatus();
 		this.updateCurrent();
 		this.app.addEventListener("idle-change", e => this.onIdle(e.detail));
+		this.app.addEventListener("mpd-close", () => this.halt());
+		window.addEventListener("cyp-shutdown", () => this.halt());
+	}
 
-		setInterval(() => this.updateElapsed(), ELAPSED_PERIOD);
+	// Shutdown or lost connection: the track does not go on, so stop the timer and reset the progress display
+	protected halt() {
+		const { current } = this;
+		this.ticker.stop();
+		this.dataset["state"] = "stop";
+		current.elapsed = 0;
+		current.at = performance.now();
+		this.updateElapsed();
+	}
+
+	// the timer runs only while playing
+	protected syncTicker() {
+		if (shouldTick(this.dataset["state"], conf.shuttingDown)) {
+			this.ticker.start();
+		} else {
+			this.ticker.stop();
+		}
+		this.updateElapsed(); // show the exact value at once, also when it stops
 	}
 
 	protected onIdle(changed: string[]) {
@@ -87,12 +114,13 @@ class Player extends Component {
 		const { current, mpd } = this;
 		const data = await mpd.status();
 
-		this.updateFlags(data);
-		this.updateVolume(data);
-
 		// rebase the time sync
 		current.elapsed = Number(data.elapsed || 0);
 		current.at = performance.now();
+
+		this.updateFlags(data);
+		this.updateVolume(data);
+		this.syncTicker();
 	}
 
 	protected async updateCurrent() {
@@ -103,23 +131,12 @@ class Player extends Component {
 			DOM.title.textContent = data.Title || data.Name || format.fileName(data.file);
 			DOM.subtitle.textContent = format.subtitle(data, {duration:false});
 
-			const duration = Number(data.duration);
-			if (duration) {
-				DOM.duration.textContent = format.time(duration);
-				DOM.progress.max = String(duration);
-				DOM.progress.disabled = false;
-			} else {
-				DOM.duration.textContent = "";
-				DOM.progress.max = "0";
-				DOM.progress.disabled = true;
-			}
+			this.setDuration(parseDuration(data.duration), true);
 		} else {
 			DOM.title.textContent = "";
 			DOM.subtitle.textContent = "";
-			DOM.duration.textContent = "";
-			DOM.progress.max = "0";
 			DOM.progress.value = "0";
-			DOM.progress.disabled = true;
+			this.setDuration(0, false);
 		}
 		if (data.file != current.song.file) { // changed song
 			this.dispatchSongChange(data);
@@ -131,6 +148,7 @@ class Player extends Component {
 		const albumOld = current.song.Album;
 
 		Object.assign(current.song, data);
+		this.updateElapsed(); // also when paused: the bar follows the new song
 
 		if (artistNew != artistOld || albumNew != albumOld) { // changed album (art)
 			html.clear(DOM.art);
@@ -143,18 +161,29 @@ class Player extends Component {
 		}
 	}
 
+	// The duration of the current song, 0 when unknown (a radio stream): then the slider and the bar in the queue are hidden
+	protected setDuration(duration: number, hasSong: boolean) {
+		const { DOM } = this;
+		const known = showTimeline(duration, hasSong);
+
+		DOM.duration.textContent = known ? format.time(duration) : "";
+		DOM.progress.max = String(known ? duration : 0);
+		DOM.progress.disabled = !known;
+		DOM.progress.hidden = !known;
+		this.dataset["duration"] = known ? "known" : "unknown"; // the CSS hides the slider by this
+		this.app.dataset["duration"] = this.dataset["duration"];
+	}
+
 	protected updateElapsed() {
 		const { current, DOM } = this;
 
-		let elapsed = 0;
-		if (current.song.file) {
-			elapsed = current.elapsed;
-			if (this.dataset["state"] == "play") { elapsed += (performance.now() - current.at)/1000; }
-		}
+		const hasSong = !!current.song.file;
+		const elapsed = elapsedNow(current.elapsed, current.at, performance.now(), this.dataset["state"] == "play", hasSong);
+		const fraction = progressFraction(elapsed, Number(DOM.progress.max)); // 0 for an unknown duration, never NaN or Infinity
 
 		DOM.progress.value = String(elapsed);
 		DOM.elapsed.textContent = format.time(elapsed);
-		this.app.style.setProperty("--progress", String(elapsed/Number(DOM.progress.max)));
+		this.app.style.setProperty("--progress", String(fraction));
 	}
 
 	protected updateFlags(data: StatusData) {
@@ -204,7 +233,9 @@ class Player extends Component {
 		});
 
 		DOM.progress.addEventListener("input", _ => {
-			const elapsed = DOM.progress.valueAsNumber;
+			// nothing to seek in without a known duration (radio stream)
+			const elapsed = seekTarget(DOM.progress.valueAsNumber, Number(DOM.progress.max));
+			if (elapsed === null) { return; }
 			current.elapsed = elapsed;
 			current.at = performance.now();
 			mpd.command(`seekcur ${elapsed}`);

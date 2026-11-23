@@ -97,9 +97,6 @@ function onRequest(request, response) {
   if (eq.handle(request, response, url)) {
     return;
   }
-  if (spectrum.handle(request, response, url)) {
-    return;
-  }
   const method = request.method;
   const pathname = url.pathname;
   if (method == "POST" && pathname == "/ticket") {
@@ -159,12 +156,8 @@ httpServer.on("upgrade", (request, socket, head) => {
   const refused = url ? (0, import_guard.checkUpgrade)((0, import_guard.infoOf)(request), allowedNow()) : { status: 400, error: "bad request URL" };
   if (!url || refused) {
     socket.write(`HTTP/1.1 ${(_a = refused == null ? void 0 : refused.status) != null ? _a : 400} Refused
-
 Connection: close
-
 Content-Length: 0
-
-
 
 `);
     socket.destroy();

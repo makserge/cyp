@@ -16,5 +16,5 @@
 		"isolatedModules": true,
 		"skipLibCheck": true
 	},
-	"include": ["index.ts", "fetcher.ts", "guard.ts", "fs-safe.ts", "loop-guard.ts", "api.ts", "eq.ts", "eq-math.ts", "spectrum.ts", "spectrum-math.ts", "spectrum-frame.ts", "types/**/*.d.ts", "test/**/*.ts"]
+	"include": ["index.ts", "fetcher.ts", "transfer.ts", "guard.ts", "fs-safe.ts", "loop-guard.ts", "api.ts", "eq.ts", "eq-math.ts", "spectrum.ts", "spectrum-frame.ts", "types/**/*.d.ts", "test/**/*.ts"]
 }

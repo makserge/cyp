@@ -73,10 +73,15 @@ export default class App extends HTMLElement {
 	}
 
 	protected async onClose(_e: CloseEvent) {
+		// the player stops its elapsed timer: MPD does not play for us any more
+		this.dispatchEvent(new CustomEvent("mpd-close"));
 		// A shutdown was requested: the connection closing is expected, so do not reconnect
 		if (isShuttingDown()) { return; }
 		await sleep(3000);
-		this.connect();
+		const old = this._mpd;
+		await this.connect();
+		// connected again: everything is read anew (the player starts its timer again if MPD plays)
+		if (this._mpd && this._mpd !== old) { this.onChange(["player", "options", "mixer", "playlist"]); }
 	}
 
 	protected async connect() {
